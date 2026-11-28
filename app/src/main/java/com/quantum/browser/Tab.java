@@ -12,6 +12,7 @@ final class Tab {
     String title = "";
     int blocked;
     int progress;
+    android.graphics.Bitmap thumb;
 
     boolean isNewTab() {
         return url != null && url.startsWith("file:///android_asset/newtab");

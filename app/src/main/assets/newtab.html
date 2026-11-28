@@ -3,42 +3,69 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ny fane</title>
 <style>
-  :root{color-scheme:dark}
+  :root{color-scheme:dark;--bg:#0E1226;--surf:#1A2040;--surf2:#252D58;--text:#E8EAF6;--dim:#9AA3C7;--acc:#F2A93B}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  body{margin:0;min-height:100vh;background:#0E1226;color:#E8EAF6;font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;padding:8vh 18px 30px}
-  #clock{font-size:64px;font-weight:200;letter-spacing:1px}
-  #date{color:#9AA3C7;margin:2px 0 26px;font-size:15px}
+  body{margin:0;min-height:100vh;color:var(--text);font-family:system-ui,-apple-system,sans-serif;
+    background:radial-gradient(900px 500px at 85% -10%,rgba(242,169,59,.16),transparent 60%),radial-gradient(700px 500px at -10% 10%,rgba(79,195,247,.13),transparent 60%),var(--bg);
+    display:flex;flex-direction:column;align-items:center;padding:9vh 18px 40px}
+  #clock{font-size:76px;font-weight:200;letter-spacing:-1px;line-height:1}
+  #date{color:var(--dim);margin:8px 0 6px;font-size:15px;text-transform:capitalize}
+  #hello{color:var(--acc);font-size:14px;margin-bottom:26px;min-height:18px}
   form{width:100%;max-width:520px}
-  input{width:100%;padding:14px 18px;border-radius:26px;border:1px solid #2c3566;background:#1A2040;color:#E8EAF6;font-size:16px;outline:none}
-  input:focus{border-color:#F2A93B}
-  #tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;width:100%;max-width:520px;margin-top:30px}
-  .t{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;color:#9AA3C7;text-align:center;overflow:hidden}
-  .t b{width:52px;height:52px;border-radius:14px;background:#1A2040;display:flex;align-items:center;justify-content:center;font-size:22px;color:#F2A93B}
+  .search{display:flex;align-items:center;gap:10px;background:rgba(26,32,64,.85);border:1px solid rgba(255,255,255,.08);border-radius:28px;padding:0 20px;height:54px;box-shadow:0 8px 30px rgba(0,0,0,.25)}
+  .search svg{flex:none;opacity:.7}
+  input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--text);font-size:16px;height:100%}
+  .search:focus-within{border-color:var(--acc)}
+  h2{align-self:flex-start;width:100%;max-width:520px;margin:34px 0 12px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);font-weight:600}
+  #tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:16px 10px;width:100%;max-width:520px}
+  .t{display:flex;flex-direction:column;align-items:center;gap:7px;font-size:12px;color:var(--dim);text-align:center;text-decoration:none;min-width:0}
+  .t b{width:56px;height:56px;border-radius:18px;display:flex;align-items:center;justify-content:center;font-size:22px;color:#fff;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,.25)}
   .t span{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  #acts{display:flex;gap:10px;margin-top:34px;flex-wrap:wrap;justify-content:center}
-  button{background:#252D58;color:#E8EAF6;border:0;border-radius:14px;padding:11px 16px;font-size:14px}
-  .hint{margin-top:26px;color:#6c76a3;font-size:12px;text-align:center}
+  #acts{display:grid;grid-template-columns:1fr 1fr;gap:12px;width:100%;max-width:520px}
+  .a{background:var(--surf);border:1px solid rgba(255,255,255,.06);border-radius:20px;padding:16px;text-align:left;color:var(--text);font-size:15px;font-weight:600;display:flex;flex-direction:column;gap:4px;min-height:84px;justify-content:center}
+  .a small{font-weight:400;font-size:12px;color:var(--dim)}
+  .a:active{background:var(--surf2)}
+  .a i{font-style:normal;font-size:20px}
+  .hint{margin-top:18px;color:#6c76a3;font-size:12px;text-align:center}
 </style></head>
 <body>
 <div id="clock">--:--</div>
 <div id="date"></div>
-<form id="f"><input id="q" type="search" placeholder="Søg eller skriv en adresse" autocomplete="off" enterkeyhint="go"></form>
+<div id="hello"></div>
+<form id="f"><div class="search">
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#9AA3C7" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>
+  <input id="q" type="search" placeholder="Søg eller skriv en adresse" autocomplete="off" enterkeyhint="go">
+</div></form>
+
+<h2 id="th">Genveje</h2>
 <div id="tiles"></div>
-<div id="acts">
-  <button onclick="Q.ai()">AI-chat</button>
-  <button onclick="Q.dream()">Dream Mode</button>
-  <button onclick="Q.privacy()">Beskyttelse</button>
-</div>
 <div class="hint" id="hint"></div>
+
+<h2>Opdag</h2>
+<div id="acts">
+  <button class="a" onclick="Q.ai()"><i>✦</i>AI-chat<small>Spørg om siden</small></button>
+  <button class="a" onclick="Q.dream()"><i>☾</i>Dream Mode<small>Overraskende sider</small></button>
+  <button class="a" onclick="Q.privacy()"><i>⛨</i>Beskyttelse<small id="blk">0 blokeret</small></button>
+  <button class="a" onclick="Q.tz()"><i>◷</i>Tidszoner<small>Hjemme og her</small></button>
+</div>
+
 <script>
 function tick(){var d=new Date();document.getElementById('clock').textContent=('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);
- document.getElementById('date').textContent=d.toLocaleDateString('da-DK',{weekday:'long',day:'numeric',month:'long'});}
+ document.getElementById('date').textContent=d.toLocaleDateString('da-DK',{weekday:'long',day:'numeric',month:'long'});
+ var h=d.getHours();document.getElementById('hello').textContent=h<5?'God nat':h<10?'Godmorgen':h<12?'God formiddag':h<18?'God eftermiddag':'God aften';}
 tick();setInterval(tick,15000);
 document.getElementById('f').addEventListener('submit',function(e){e.preventDefault();var v=document.getElementById('q').value.trim();if(v&&window.Q)Q.go(v);});
-try{var list=JSON.parse(window.Q?Q.tiles():'[]');var box=document.getElementById('tiles');
- list.slice(0,8).forEach(function(x){var a=document.createElement('a');a.className='t';a.href=x.u;a.style.textDecoration='none';
-  var b=document.createElement('b');b.textContent=(x.t||x.u).replace(/^https?:\/\/(www\.)?/,'').charAt(0).toUpperCase();
-  var s=document.createElement('span');s.textContent=x.t||x.u;a.appendChild(b);a.appendChild(s);box.appendChild(a);});
- if(!list.length)document.getElementById('hint').textContent='Dine bogmærker og mest besøgte sider dukker op her.';
+var COL=['#E57373','#F06292','#BA68C8','#7986CB','#4FC3F7','#4DB6AC','#81C784','#FFB74D','#A1887F','#90A4AE'];
+function col(s){var h=0;for(var i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return COL[h%COL.length];}
+try{
+ var list=JSON.parse(window.Q?Q.tiles():'[]');var box=document.getElementById('tiles');
+ list.slice(0,8).forEach(function(x){
+  var host=(x.u||'').replace(/^https?:\/\/(www\.)?/,'').split('/')[0];
+  var a=document.createElement('a');a.className='t';a.href=x.u;
+  var b=document.createElement('b');b.textContent=(host||'?').charAt(0).toUpperCase();b.style.background=col(host);
+  var s=document.createElement('span');s.textContent=(x.t&&x.t.length<24?x.t:host);
+  a.appendChild(b);a.appendChild(s);box.appendChild(a);});
+ if(!list.length){document.getElementById('th').style.display='none';document.getElementById('hint').textContent='Dine bogmærker og mest besøgte sider dukker op her.';}
+ if(window.Q)document.getElementById('blk').textContent=Q.stats()+' blokeret';
 }catch(e){}
 </script></body></html>

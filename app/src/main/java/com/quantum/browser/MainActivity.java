@@ -70,6 +70,9 @@ public class MainActivity extends Activity {
     private FrameLayout content;
     private EditText omni;
     private TextView tabsBtn;
+    private Icon lockIcon, reloadIcon, backIcon, fwdIcon;
+    private LinearLayout shieldChip;
+    private TextView shieldNum;
     private ProgressBar bar;
     private View customView;
     private WebChromeClient.CustomViewCallback customCb;
@@ -121,19 +124,28 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------ brugerflade
+    private View cell(Icon ic, View.OnClickListener l) {
+        FrameLayout f = new FrameLayout(this);
+        f.setBackground(Ui.ripple(this, Color.TRANSPARENT, 24));
+        f.setOnClickListener(l);
+        f.addView(ic, new FrameLayout.LayoutParams(Ui.dp(this, 24), Ui.dp(this, 24), Gravity.CENTER));
+        return f;
+    }
+
     private void buildUi() {
         root = new FrameLayout(this);
         root.setBackgroundColor(Ui.BG);
         LinearLayout col = Ui.vbox(this);
 
-        LinearLayout top = Ui.hbox(this);
-        Ui.pad(top, this, 8, 6, 4, 6);
+        // ---- øverst: adresselinjen som en pille
+        LinearLayout topWrap = Ui.vbox(this);
+        Ui.pad(topWrap, this, 10, 8, 10, 6);
+        LinearLayout pill = Ui.hbox(this);
+        pill.setBackground(Ui.round(this, Ui.SURF, 24));
+        Ui.pad(pill, this, 14, 0, 4, 0);
 
-        tabsBtn = Ui.bold(this, "1", 13, Ui.TEXT);
-        tabsBtn.setGravity(Gravity.CENTER);
-        tabsBtn.setBackground(Ui.round(this, Ui.SURF2, 8));
-        tabsBtn.setOnClickListener(v -> showTabs());
-        top.addView(tabsBtn, Ui.lp(Ui.dp(this, 34), Ui.dp(this, 34)));
+        lockIcon = new Icon(this, Icon.SEARCH, Ui.DIM);
+        pill.addView(lockIcon, Ui.lp(Ui.dp(this, 18), Ui.dp(this, 18)));
 
         omni = new EditText(this);
         omni.setSingleLine(true);
@@ -141,8 +153,8 @@ public class MainActivity extends Activity {
         omni.setHintTextColor(Ui.DIM);
         omni.setTextColor(Ui.TEXT);
         omni.setTextSize(15);
-        omni.setBackground(Ui.round(this, Ui.SURF, 20));
-        Ui.pad(omni, this, 16, 8, 16, 8);
+        omni.setBackground(null);
+        Ui.pad(omni, this, 10, 0, 6, 0);
         omni.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         omni.setImeOptions(EditorInfo.IME_ACTION_GO | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         omni.setOnEditorActionListener((v, actionId, ev) -> {
@@ -162,24 +174,69 @@ public class MainActivity extends Activity {
                 updateUi();
             }
         });
-        LinearLayout.LayoutParams op = Ui.weight(1);
-        op.setMargins(Ui.dp(this, 8), 0, Ui.dp(this, 4), 0);
-        top.addView(omni, op);
+        pill.addView(omni, Ui.weight(1));
 
-        TextView menu = Ui.text(this, "⋮", 24, Ui.TEXT);
-        menu.setGravity(Gravity.CENTER);
-        menu.setOnClickListener(v -> mainMenu());
-        top.addView(menu, Ui.lp(Ui.dp(this, 40), Ui.dp(this, 40)));
-        col.addView(top);
+        shieldChip = Ui.hbox(this);
+        shieldChip.setBackground(Ui.ripple(this, 0x33F2A93B, 14));
+        Ui.pad(shieldChip, this, 8, 4, 10, 4);
+        shieldChip.addView(new Icon(this, Icon.SHIELD, Ui.ACC), Ui.lp(Ui.dp(this, 16), Ui.dp(this, 16)));
+        shieldNum = Ui.bold(this, "0", 12, Ui.ACC);
+        Ui.pad(shieldNum, this, 4, 0, 0, 0);
+        shieldChip.addView(shieldNum);
+        shieldChip.setVisibility(View.GONE);
+        shieldChip.setOnClickListener(v -> Panels.privacy(this));
+        LinearLayout.LayoutParams sp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sp.setMargins(0, 0, Ui.dp(this, 4), 0);
+        pill.addView(shieldChip, sp);
+
+        reloadIcon = new Icon(this, Icon.RELOAD, Ui.TEXT);
+        FrameLayout rw = new FrameLayout(this);
+        rw.setBackground(Ui.ripple(this, Color.TRANSPARENT, 20));
+        rw.addView(reloadIcon, new FrameLayout.LayoutParams(Ui.dp(this, 20), Ui.dp(this, 20), Gravity.CENTER));
+        rw.setOnClickListener(v -> {
+            if (active == null || active.wv == null) return;
+            if (active.progress > 0 && active.progress < 100) active.wv.stopLoading(); else active.wv.reload();
+        });
+        pill.addView(rw, Ui.lp(Ui.dp(this, 40), Ui.dp(this, 40)));
+        topWrap.addView(pill, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 46)));
+        col.addView(topWrap);
 
         bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         bar.setMax(100);
         bar.setProgressTintList(ColorStateList.valueOf(Ui.ACC));
-        bar.setVisibility(View.GONE);
+        bar.setVisibility(View.INVISIBLE);
         col.addView(bar, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 3)));
 
         content = new FrameLayout(this);
         col.addView(content, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // ---- nederst: navigation inden for tommelfingerens rækkevidde
+        View line = new View(this);
+        line.setBackgroundColor(0x22FFFFFF);
+        col.addView(line, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        LinearLayout nav = Ui.hbox(this);
+        nav.setBackgroundColor(0xFF12183A);
+        backIcon = new Icon(this, Icon.BACK, Ui.TEXT);
+        fwdIcon = new Icon(this, Icon.FORWARD, Ui.TEXT);
+        nav.addView(cell(backIcon, v -> { if (active != null && active.wv != null && active.wv.canGoBack()) active.wv.goBack(); }), Ui.weight(1));
+        nav.addView(cell(fwdIcon, v -> { if (active != null && active.wv != null && active.wv.canGoForward()) active.wv.goForward(); }), Ui.weight(1));
+        nav.addView(cell(new Icon(this, Icon.HOME, Ui.TEXT), v -> { if (active != null && active.wv != null) active.wv.loadUrl(NEWTAB); }), Ui.weight(1));
+
+        tabsBtn = Ui.bold(this, "1", 12, Ui.TEXT);
+        tabsBtn.setGravity(Gravity.CENTER);
+        android.graphics.drawable.GradientDrawable ob = new android.graphics.drawable.GradientDrawable();
+        ob.setCornerRadius(Ui.dp(this, 7));
+        ob.setStroke(Ui.dp(this, 2), Ui.TEXT);
+        tabsBtn.setBackground(ob);
+        FrameLayout tw = new FrameLayout(this);
+        tw.setBackground(Ui.ripple(this, Color.TRANSPARENT, 24));
+        tw.setOnClickListener(v -> showTabs());
+        tw.addView(tabsBtn, new FrameLayout.LayoutParams(Ui.dp(this, 24), Ui.dp(this, 24), Gravity.CENTER));
+        nav.addView(tw, Ui.weight(1));
+
+        nav.addView(cell(new Icon(this, Icon.MENU, Ui.TEXT), v -> mainMenu()), Ui.weight(1));
+        col.addView(nav, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 54)));
+
         root.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
     }
@@ -194,20 +251,27 @@ public class MainActivity extends Activity {
     void updateUi() {
         tabsBtn.setText(String.valueOf(tabs.size()));
         if (active == null) return;
-        if (!omni.hasFocus()) {
-            if (active.isNewTab() || active.url.isEmpty()) {
-                omni.setText("");
-            } else {
-                String shown = prettyUrl(active.url);
-                omni.setText(active.incognito ? "🕶 " + shown : shown);
-            }
-        }
-        if (active.progress > 0 && active.progress < 100) {
-            bar.setVisibility(View.VISIBLE);
-            bar.setProgress(active.progress);
+        boolean blank = active.isNewTab() || active.url == null || active.url.isEmpty();
+        if (!omni.hasFocus()) omni.setText(blank ? "" : prettyUrl(active.url));
+        if (active.incognito) lockIcon.set(Icon.GHOST, Ui.ACC);
+        else if (blank) lockIcon.set(Icon.SEARCH, Ui.DIM);
+        else if (active.url.startsWith("https")) lockIcon.set(Icon.LOCK, 0xFF7BD88F);
+        else lockIcon.set(Icon.WARN, 0xFFFF8A65);
+
+        if (active.blocked > 0 && !blank) {
+            shieldChip.setVisibility(View.VISIBLE);
+            shieldNum.setText(String.valueOf(active.blocked));
         } else {
-            bar.setVisibility(View.GONE);
+            shieldChip.setVisibility(View.GONE);
         }
+        boolean loading = active.progress > 0 && active.progress < 100;
+        reloadIcon.set(loading ? Icon.CLOSE : Icon.RELOAD, Ui.TEXT);
+        bar.setVisibility(loading ? View.VISIBLE : View.INVISIBLE);
+        if (loading) bar.setProgress(active.progress);
+        boolean cb = active.wv != null && active.wv.canGoBack();
+        boolean cf = active.wv != null && active.wv.canGoForward();
+        backIcon.setAlpha(cb ? 1f : 0.3f);
+        fwdIcon.setAlpha(cf ? 1f : 0.3f);
     }
 
     static String prettyUrl(String u) {
@@ -237,6 +301,7 @@ public class MainActivity extends Activity {
     }
 
     void switchTo(Tab t) {
+        if (active != null && active != t) capture(active);
         for (Tab x : tabs) if (x.wv != null) x.wv.setVisibility(x == t ? View.VISIBLE : View.GONE);
         active = t;
         if (t.wv != null) t.wv.requestFocus();
@@ -322,8 +387,10 @@ public class MainActivity extends Activity {
                 return true;
             }
             if (extra != null && type == WebView.HitTestResult.IMAGE_TYPE) {
-                Ui.choose(this, "Billede", new String[]{"Gem billedet", "Åbn billedet i ny fane"}, new Runnable[]{
-                        () -> download(extra, defaultUa, null, null), () -> newTab(extra, tab.incognito)});
+                new Sheet(this, "Billede")
+                        .row(Icon.DOWNLOAD, "Gem billedet", () -> download(extra, defaultUa, null, null))
+                        .row(Icon.GLOBE, "Åbn billedet i ny fane", () -> newTab(extra, tab.incognito))
+                        .show();
                 return true;
             }
             return false;
@@ -496,8 +563,13 @@ public class MainActivity extends Activity {
     }
 
     private void linkMenu(final String url) {
-        Ui.choose(this, prettyUrl(url), new String[]{"Åbn i ny fane", "Åbn i ny inkognitofane", "Kopiér link", "Del link"}, new Runnable[]{
-                () -> newTab(url, false), () -> newTab(url, true), () -> copy(url), () -> share(url)});
+        final boolean inc = active != null && active.incognito;
+        new Sheet(this, prettyUrl(url))
+                .row(Icon.PLUS, "Åbn i ny fane", () -> newTab(url, inc))
+                .row(Icon.GHOST, "Åbn i ny inkognitofane", () -> newTab(url, true))
+                .row(Icon.COPY, "Kopiér link", () -> copy(url))
+                .row(Icon.SHARE, "Del link", () -> share(url))
+                .show();
     }
 
     private void copy(String text) {
@@ -523,6 +595,8 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void go(final String q) { if (ok()) runOnUiThread(() -> MainActivity.this.go(q)); }
         @JavascriptInterface public void ai() { if (ok()) runOnUiThread(() -> AiChat.show(MainActivity.this)); }
         @JavascriptInterface public void dream() { if (ok()) runOnUiThread(() -> Panels.dream(MainActivity.this)); }
+        @JavascriptInterface public String stats() { return ok() ? String.valueOf(blocker.total()) : "0"; }
+        @JavascriptInterface public void tz() { if (ok()) runOnUiThread(() -> Panels.timezones(MainActivity.this)); }
         @JavascriptInterface public void privacy() { if (ok()) runOnUiThread(() -> Panels.privacy(MainActivity.this)); }
 
         @JavascriptInterface
@@ -580,51 +654,57 @@ public class MainActivity extends Activity {
         final Tab t = active;
         final boolean web = t != null && t.url != null && t.url.startsWith("http");
         final boolean marked = web && store.isBookmarked(t.url);
-        String[] labels = {
-                "Ny fane", "Ny inkognitofane",
-                marked ? "Fjern bogmærke" : "Gem bogmærke",
-                "Bogmærker", "Historik", "Downloads",
-                "AI og opdagelse  ›", "Værktøjer  ›", "Side  ›", "Indstillinger"};
-        Runnable[] acts = {
-                () -> newTab(null, false), () -> newTab(null, true),
-                () -> {
+        new Sheet(this, null)
+                .quick(Icon.PLUS, "Ny fane", () -> newTab(null, false))
+                .quick(Icon.GHOST, "Inkognito", () -> newTab(null, true))
+                .quick(marked ? Icon.STAR_FILL : Icon.STAR, marked ? "Fjern" : "Bogmærke", () -> {
                     if (!web) { Toast.makeText(this, "Åbn en side først", Toast.LENGTH_SHORT).show(); return; }
                     store.toggleBookmark(t.title, t.url);
                     Toast.makeText(this, marked ? "Bogmærke fjernet" : "Gemt i bogmærker", Toast.LENGTH_SHORT).show();
-                },
-                () -> Panels.bookmarks(this), () -> Panels.history(this),
-                () -> { try { startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)); } catch (Exception ignored) { } },
-                this::aiMenu, this::toolsMenu, this::pageMenu, () -> Panels.settings(this)};
-        Ui.choose(this, null, labels, acts);
+                })
+                .quick(Icon.SHARE, "Del", () -> { if (web) share(t.url); })
+                .row(Icon.BOOKMARK, "Bogmærker", () -> Panels.bookmarks(this))
+                .row(Icon.CLOCK, "Historik", () -> Panels.history(this))
+                .row(Icon.DOWNLOAD, "Downloads", () -> { try { startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)); } catch (Exception ignored) { } })
+                .sub(Icon.SPARKLE, "AI og opdagelse", this::aiMenu)
+                .sub(Icon.GRID, "Værktøjer", this::toolsMenu)
+                .sub(Icon.GLOBE, "Side", this::pageMenu)
+                .row(Icon.SLIDERS, "Indstillinger", () -> Panels.settings(this))
+                .show();
     }
 
     private void aiMenu() {
-        Ui.choose(this, "AI og opdagelse", new String[]{"AI-chat", reader.isOn() ? "AI-sidelæser (er tændt)" : "AI-sidelæser (løbende resumé)", "Dream Mode"}, new Runnable[]{
-                () -> AiChat.show(this),
-                () -> { reader.setOn(true); Panels.reader(this); },
-                () -> Panels.dream(this)});
+        new Sheet(this, "AI og opdagelse")
+                .row(Icon.BACK, "Tilbage", this::mainMenu)
+                .row(Icon.CHAT, "AI-chat", "Spørg om siden eller hvad som helst", () -> AiChat.show(this))
+                .row(Icon.BOLT, "AI-sidelæser", reader.isOn() ? "Er tændt: løbende resumé, mens du scroller" : "Løbende resumé, mens du scroller", () -> { reader.setOn(true); Panels.reader(this); })
+                .row(Icon.SPARKLE, "Dream Mode", "Fascinerende sider ud fra dine interesser", () -> Panels.dream(this))
+                .show();
     }
 
     private void toolsMenu() {
-        Ui.choose(this, "Værktøjer", new String[]{"Privacy Dashboard (" + blocker.total() + " blokeret)", "Tidszoner"}, new Runnable[]{
-                () -> Panels.privacy(this), () -> Panels.timezones(this)});
+        new Sheet(this, "Værktøjer")
+                .row(Icon.BACK, "Tilbage", this::mainMenu)
+                .row(Icon.SHIELD, "Privacy Dashboard", blocker.total() + " reklamer og trackere blokeret", () -> Panels.privacy(this))
+                .row(Icon.CLOCK, "Tidszoner", "Hjemme, her og verdensure", () -> Panels.timezones(this))
+                .show();
     }
 
     private void pageMenu() {
         final Tab t = active;
         final boolean web = t != null && t.url != null && t.url.startsWith("http");
-        Ui.choose(this, "Side", new String[]{"Genindlæs", "Del siden", "Kopiér link", "Find på siden",
-                (t != null && t.desktop) ? "Slå skrivebordsversion fra" : "Skrivebordsversion"}, new Runnable[]{
-                () -> { if (t != null && t.wv != null) t.wv.reload(); },
-                () -> { if (web) share(t.url); },
-                () -> { if (web) copy(t.url); },
-                this::findInPage,
-                () -> {
+        new Sheet(this, "Side")
+                .row(Icon.BACK, "Tilbage", this::mainMenu)
+                .row(Icon.RELOAD, "Genindlæs", () -> { if (t != null && t.wv != null) t.wv.reload(); })
+                .row(Icon.COPY, "Kopiér link", () -> { if (web) copy(t.url); })
+                .row(Icon.SEARCH, "Find på siden", this::findInPage)
+                .row(Icon.DESKTOP, "Skrivebordsversion", (t != null && t.desktop) ? "Til" : "Fra", () -> {
                     if (t == null || t.wv == null) return;
                     t.desktop = !t.desktop;
                     t.wv.getSettings().setUserAgentString(t.desktop ? DESKTOP_UA : defaultUa);
                     t.wv.reload();
-                }});
+                })
+                .show();
     }
 
     private void findInPage() {
@@ -643,37 +723,80 @@ public class MainActivity extends Activity {
                 .setNegativeButton("Ryd", (d, w) -> t.wv.clearMatches()).show();
     }
 
+    /** Lille billede af siden til faneoversigten. */
+    private void capture(Tab t) {
+        try {
+            if (t == null || t.wv == null || t.incognito || t.isNewTab()) return;
+            int w = t.wv.getWidth(), h = t.wv.getHeight();
+            if (w <= 0 || h <= 0 || t.wv.getVisibility() != View.VISIBLE) return;
+            float sc = 360f / w;
+            int bh = Math.min(Math.round(h * sc), 300);
+            Bitmap b = Bitmap.createBitmap(360, Math.max(bh, 1), Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas cv = new android.graphics.Canvas(b);
+            cv.scale(sc, sc);
+            t.wv.draw(cv);
+            t.thumb = b;
+        } catch (Throwable ignored) { }
+    }
+
     private void showTabs() {
+        capture(active);
         final Context c = this;
         final LinearLayout body = Ui.vbox(c);
         Ui.pad(body, c, 12, 4, 12, 16);
-        final Dialog d = Ui.full(c, "Faner (" + tabs.size() + ")", body, true);
-        for (final Tab t : new ArrayList<>(tabs)) {
-            LinearLayout row = Ui.hbox(c);
-            row.setBackground(Ui.round(c, t == active ? Ui.SURF2 : Ui.SURF, 10));
-            Ui.pad(row, c, 12, 8, 4, 8);
-            LinearLayout.LayoutParams rp = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rp.setMargins(0, Ui.dp(c, 6), 0, 0);
-            row.setLayoutParams(rp);
-            LinearLayout txt = Ui.vbox(c);
-            TextView title = Ui.bold(c, (t.incognito ? "🕶 " : "") + (t.title == null || t.title.isEmpty() ? "Ny fane" : t.title), 15, Ui.TEXT);
+        final Dialog d = Ui.full(c, tabs.size() == 1 ? "1 fane" : tabs.size() + " faner", body, true);
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        final int cardW = (screenW - Ui.dp(c, 24) - Ui.dp(c, 10)) / 2;
+        LinearLayout row = null;
+        for (int i = 0; i < tabs.size(); i++) {
+            final Tab t = tabs.get(i);
+            if (i % 2 == 0) {
+                row = Ui.hbox(c);
+                row.setBaselineAligned(false);
+                LinearLayout.LayoutParams rp = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                rp.bottomMargin = Ui.dp(c, 10);
+                body.addView(row, rp);
+            }
+            LinearLayout card = Ui.vbox(c);
+            android.graphics.drawable.GradientDrawable cbg = Ui.round(c, Ui.SURF, 14);
+            if (t == active) cbg.setStroke(Ui.dp(c, 2), Ui.ACC);
+            card.setBackground(cbg);
+            Ui.pad(card, c, 6, 6, 6, 4);
+
+            FrameLayout thumb = new FrameLayout(c);
+            thumb.setBackground(Ui.round(c, t.incognito ? 0xFF14102B : Ui.SURF2, 10));
+            thumb.setClipToOutline(true);
+            if (t.thumb != null && !t.incognito) {
+                android.widget.ImageView iv = new android.widget.ImageView(c);
+                iv.setImageBitmap(t.thumb);
+                iv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+                thumb.addView(iv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            } else {
+                int ic = t.incognito ? Icon.GHOST : (t.isNewTab() ? Icon.SEARCH : Icon.GLOBE);
+                thumb.addView(new Icon(c, ic, t.incognito ? Ui.ACC : Ui.DIM), new FrameLayout.LayoutParams(Ui.dp(c, 34), Ui.dp(c, 34), Gravity.CENTER));
+            }
+            card.addView(thumb, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Math.round((cardW - Ui.dp(c, 12)) * 0.78f)));
+
+            LinearLayout head = Ui.hbox(c);
+            TextView title = Ui.text(c, t.title == null || t.title.isEmpty() ? "Ny fane" : t.title, 13, Ui.TEXT);
             title.setSingleLine(true);
             title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            TextView url = Ui.text(c, t.isNewTab() ? "Ny fane" : prettyUrl(t.url), 12, Ui.DIM);
-            url.setSingleLine(true);
-            url.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            txt.addView(title);
-            txt.addView(url);
-            row.addView(txt, Ui.weight(1));
-            TextView x = Ui.text(c, "✕", 18, Ui.TEXT);
-            x.setGravity(Gravity.CENTER);
-            x.setOnClickListener(v -> { closeTab(t); d.dismiss(); if (tabs.size() > 0) showTabs(); });
-            row.addView(x, Ui.lp(Ui.dp(c, 48), Ui.dp(c, 40)));
-            txt.setOnClickListener(v -> { d.dismiss(); switchTo(t); });
-            body.addView(row);
+            Ui.pad(title, c, 4, 0, 0, 0);
+            head.addView(title, Ui.weight(1));
+            FrameLayout xw = new FrameLayout(c);
+            xw.setBackground(Ui.ripple(c, Color.TRANSPARENT, 16));
+            xw.addView(new Icon(c, Icon.CLOSE, Ui.DIM), new FrameLayout.LayoutParams(Ui.dp(c, 16), Ui.dp(c, 16), Gravity.CENTER));
+            xw.setOnClickListener(v -> { closeTab(t); d.dismiss(); showTabs(); });
+            head.addView(xw, Ui.lp(Ui.dp(c, 32), Ui.dp(c, 32)));
+            card.addView(head);
+            card.setOnClickListener(v -> { d.dismiss(); switchTo(t); });
+
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(cardW, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cp.rightMargin = i % 2 == 0 ? Ui.dp(c, 10) : 0;
+            row.addView(card, cp);
         }
         LinearLayout btns = Ui.hbox(c);
-        Ui.pad(btns, c, 0, 14, 0, 0);
+        Ui.pad(btns, c, 0, 6, 0, 0);
         btns.addView(Ui.primary(c, "+ Ny fane", v -> { d.dismiss(); newTab(null, false); }));
         btns.addView(Ui.btn(c, "+ Inkognito", v -> { d.dismiss(); newTab(null, true); }));
         body.addView(btns);

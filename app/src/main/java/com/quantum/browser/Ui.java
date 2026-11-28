@@ -14,6 +14,7 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -48,6 +49,13 @@ final class Ui {
         return g;
     }
 
+    /** Baggrund med tryk-effekt (ripple). */
+    static android.graphics.drawable.Drawable ripple(Context c, int color, int radiusDp) {
+        GradientDrawable base = round(c, color, radiusDp);
+        GradientDrawable mask = round(c, 0xFFFFFFFF, radiusDp);
+        return new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33FFFFFF), base, mask);
+    }
+
     static TextView text(Context c, String s, int sp, int color) {
         TextView t = new TextView(c);
         t.setText(s);
@@ -68,7 +76,7 @@ final class Ui {
         b.setAllCaps(false);
         b.setTextColor(TEXT);
         b.setTextSize(14);
-        b.setBackground(round(c, SURF2, 10));
+        b.setBackground(ripple(c, SURF2, 10));
         b.setPadding(dp(c, 14), 0, dp(c, 14), 0);
         b.setMinHeight(dp(c, 40));
         b.setMinimumHeight(dp(c, 40));
@@ -78,7 +86,7 @@ final class Ui {
 
     static Button primary(Context c, String label, View.OnClickListener l) {
         Button b = btn(c, label, l);
-        b.setBackground(round(c, ACC, 10));
+        b.setBackground(ripple(c, ACC, 10));
         b.setTextColor(0xFF1A1200);
         return b;
     }
@@ -138,12 +146,12 @@ final class Ui {
         head.setPadding(dp(c, 16), dp(c, 10), dp(c, 8), dp(c, 10));
         TextView t = bold(c, title, 18, TEXT);
         head.addView(t, weight(1));
-        Button x = new Button(c);
-        x.setText("✕");
-        x.setTextColor(TEXT);
-        x.setBackgroundColor(Color.TRANSPARENT);
-        x.setOnClickListener(v -> d.dismiss());
-        head.addView(x, lp(dp(c, 52), dp(c, 44)));
+        FrameLayout xw = new FrameLayout(c);
+        xw.setBackground(ripple(c, Color.TRANSPARENT, 22));
+        xw.setOnClickListener(v -> d.dismiss());
+        FrameLayout.LayoutParams xp = new FrameLayout.LayoutParams(dp(c, 22), dp(c, 22), Gravity.CENTER);
+        xw.addView(new Icon(c, Icon.CLOSE, TEXT), xp);
+        head.addView(xw, lp(dp(c, 44), dp(c, 44)));
         root.addView(head, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         if (scroll) {
             ScrollView sv = new ScrollView(c);
