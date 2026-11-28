@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="da"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ny fane</title>
+<style>
+  :root{color-scheme:dark}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;min-height:100vh;background:#0E1226;color:#E8EAF6;font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;padding:8vh 18px 30px}
+  #clock{font-size:64px;font-weight:200;letter-spacing:1px}
+  #date{color:#9AA3C7;margin:2px 0 26px;font-size:15px}
+  form{width:100%;max-width:520px}
+  input{width:100%;padding:14px 18px;border-radius:26px;border:1px solid #2c3566;background:#1A2040;color:#E8EAF6;font-size:16px;outline:none}
+  input:focus{border-color:#F2A93B}
+  #tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;width:100%;max-width:520px;margin-top:30px}
+  .t{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;color:#9AA3C7;text-align:center;overflow:hidden}
+  .t b{width:52px;height:52px;border-radius:14px;background:#1A2040;display:flex;align-items:center;justify-content:center;font-size:22px;color:#F2A93B}
+  .t span{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #acts{display:flex;gap:10px;margin-top:34px;flex-wrap:wrap;justify-content:center}
+  button{background:#252D58;color:#E8EAF6;border:0;border-radius:14px;padding:11px 16px;font-size:14px}
+  .hint{margin-top:26px;color:#6c76a3;font-size:12px;text-align:center}
+</style></head>
+<body>
+<div id="clock">--:--</div>
+<div id="date"></div>
+<form id="f"><input id="q" type="search" placeholder="Søg eller skriv en adresse" autocomplete="off" enterkeyhint="go"></form>
+<div id="tiles"></div>
+<div id="acts">
+  <button onclick="Q.ai()">AI-chat</button>
+  <button onclick="Q.dream()">Dream Mode</button>
+  <button onclick="Q.privacy()">Beskyttelse</button>
+</div>
+<div class="hint" id="hint"></div>
+<script>
+function tick(){var d=new Date();document.getElementById('clock').textContent=('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);
+ document.getElementById('date').textContent=d.toLocaleDateString('da-DK',{weekday:'long',day:'numeric',month:'long'});}
+tick();setInterval(tick,15000);
+document.getElementById('f').addEventListener('submit',function(e){e.preventDefault();var v=document.getElementById('q').value.trim();if(v&&window.Q)Q.go(v);});
+try{var list=JSON.parse(window.Q?Q.tiles():'[]');var box=document.getElementById('tiles');
+ list.slice(0,8).forEach(function(x){var a=document.createElement('a');a.className='t';a.href=x.u;a.style.textDecoration='none';
+  var b=document.createElement('b');b.textContent=(x.t||x.u).replace(/^https?:\/\/(www\.)?/,'').charAt(0).toUpperCase();
+  var s=document.createElement('span');s.textContent=x.t||x.u;a.appendChild(b);a.appendChild(s);box.appendChild(a);});
+ if(!list.length)document.getElementById('hint').textContent='Dine bogmærker og mest besøgte sider dukker op her.';
+}catch(e){}
+</script></body></html>

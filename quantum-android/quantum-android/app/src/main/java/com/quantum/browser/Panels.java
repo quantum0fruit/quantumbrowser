@@ -1,0 +1,600 @@
+package com.quantum.browser;
+
+import android.app.Dialog;
+import android.content.Context;
+import android.text.InputType;
+import android.view.ViewGroup;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.net.URLEncoder;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+import java.util.TimeZone;
+
+/** Panelerne: bogmærker, historik, sidelæser, Dream Mode, tidszoner, privatliv og indstillinger. */
+final class Panels {
+
+    // ------------------------------------------------------------------ bogmærker / historik
+    static void bookmarks(final MainActivity a) {
+        list(a, "Bogmærker", "bookmarks", false, "Ingen bogmærker endnu. Brug menuen → Gem bogmærke.", null);
+    }
+
+    static void history(final MainActivity a) {
+        list(a, "Historik", "history", true, "Ingen historik endnu.", () -> {
+            a.store.setArr("history", new JSONArray());
+            Toast.makeText(a, "Historikken er ryddet", Toast.LENGTH_SHORT).show();
+        });
+    }
+
+    private static void list(final MainActivity a, String title, final String key, final boolean isHistory, String empty, final Runnable clear) {
+        final Context c = a;
+        final LinearLayout body = Ui.vbox(c);
+        Ui.pad(body, c, 12, 4, 12, 16);
+        final Dialog d = Ui.full(c, title, body, true);
+        final Runnable[] fill = new Runnable[1];
+        fill[0] = () -> {
+            body.removeAllViews();
+            if (clear != null) {
+                body.addView(Ui.btn(c, "Ryd alt", v -> { clear.run(); fill[0].run(); }));
+            }
+            JSONArray arr = a.store.arr(key);
+            if (arr.length() == 0) body.addView(Ui.text(c, empty, 14, Ui.DIM));
+            for (int i = 0; i < arr.length(); i++) {
+                final JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                final String url = o.optString("u");
+                LinearLayout row = Ui.vbox(c);
+                row.setBackground(Ui.round(c, Ui.SURF, 10));
+                Ui.pad(row, c, 12, 9, 12, 9);
+                LinearLayout.LayoutParams p = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                p.setMargins(0, Ui.dp(c, 6), 0, 0);
+                row.setLayoutParams(p);
+                TextView t = Ui.text(c, o.optString("t"), 15, Ui.TEXT);
+                t.setSingleLine(true);
+                t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                TextView u = Ui.text(c, MainActivity.prettyUrl(url), 12, Ui.DIM);
+                u.setSingleLine(true);
+                u.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                row.addView(t);
+                row.addView(u);
+                row.setOnClickListener(v -> { d.dismiss(); a.openUrl(url, true, false); });
+                row.setOnLongClickListener(v -> {
+                    Ui.dlg(c).setTitle("Fjern?").setMessage(o.optString("t"))
+                            .setPositiveButton("Fjern", (dd, w) -> {
+                                if (isHistory) removeFromHistory(a, url); else a.store.removeBookmark(url);
+                                fill[0].run();
+                            }).setNegativeButton("Annullér", null).show();
+                    return true;
+                });
+                body.addView(row);
+            }
+        };
+        fill[0].run();
+        d.show();
+    }
+
+    private static void removeFromHistory(MainActivity a, String url) {
+        JSONArray arr = a.store.arr("history");
+        JSONArray out = new JSONArray();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o != null && !url.equals(o.optString("u"))) out.put(o);
+        }
+        a.store.setArr("history", out);
+    }
+
+    // ------------------------------------------------------------------ AI-sidelæser
+    static void reader(final MainActivity a) {
+        final Context c = a;
+        final LinearLayout body = Ui.vbox(c);
+        Ui.pad(body, c, 14, 4, 14, 20);
+        final Dialog d = Ui.full(c, "AI-sidelæser", body, true);
+        final Runnable[] paint = new Runnable[1];
+        paint[0] = () -> {
+            body.removeAllViews();
+            body.addView(Ui.text(c, "Mens du scroller, læser Quantum de afsnit, du kommer forbi, og laver løbende en kort opsummering. Inkognitofaner springes over.", 13, Ui.DIM));
+            Switch sw = new Switch(c);
+            sw.setText("Sidelæser til");
+            sw.setTextColor(Ui.TEXT);
+            sw.setChecked(a.reader.isOn());
+            sw.setOnCheckedChangeListener((b, on) -> a.reader.setOn(on));
+            Ui.pad(sw, c, 0, 12, 0, 12);
+            body.addView(sw);
+            Tab t = a.activeTab();
+            Reader.Page p = t == null ? null : a.reader.pageFor(t.url);
+            if (p == null || (p.sections.isEmpty() && p.pending.isEmpty())) {
+                body.addView(Ui.text(c, a.reader.isOn() ? "Scroll ned på en side, så dukker opsummeringerne op her." : "Slå sidelæseren til for at komme i gang.", 14, Ui.TEXT));
+                return;
+            }
+            if (!p.overall.isEmpty()) {
+                body.addView(Ui.bold(c, "Overblik indtil nu" + ("ai".equals(p.overallVia) ? " (AI)" : ""), 14, Ui.ACC));
+                LinearLayout card = Ui.card(c);
+                card.addView(Ui.text(c, p.overall, 14, Ui.TEXT));
+                body.addView(card);
+            }
+            body.addView(Ui.bold(c, "Afsnit du har læst (" + p.sections.size() + ")", 14, Ui.ACC));
+            for (int i = p.sections.size() - 1; i >= 0; i--) {
+                Reader.Sec s = p.sections.get(i);
+                LinearLayout card = Ui.card(c);
+                if (!s.h.isEmpty()) card.addView(Ui.bold(c, s.h, 12, Ui.DIM));
+                card.addView(Ui.text(c, s.summary.isEmpty() ? "Læser …" : s.summary, 14, Ui.TEXT));
+                if (!s.via.isEmpty()) card.addView(Ui.text(c, "ai".equals(s.via) ? "AI" : "Udtræk fra siden", 11, Ui.DIM));
+                body.addView(card);
+            }
+            final Reader.Page pp = p;
+            body.addView(Ui.btn(c, "Kopiér opsummeringen", v -> {
+                StringBuilder sb = new StringBuilder(pp.title).append("\n\n");
+                if (!pp.overall.isEmpty()) sb.append(pp.overall).append("\n\n");
+                for (Reader.Sec s : pp.sections) sb.append("- ").append(s.h.isEmpty() ? "" : s.h + ": ").append(s.summary).append('\n');
+                android.content.ClipboardManager cm = (android.content.ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("Opsummering", sb.toString()));
+                Toast.makeText(c, "Opsummeringen er kopieret", Toast.LENGTH_SHORT).show();
+            }));
+        };
+        a.reader.setListener(() -> { if (d.isShowing()) paint[0].run(); });
+        d.setOnDismissListener(x -> a.reader.setListener(null));
+        paint[0].run();
+        d.show();
+    }
+
+    // ------------------------------------------------------------------ Dream Mode
+    private static final Set<String> GENERIC = new HashSet<>(java.util.Arrays.asList(
+            ("google youtube facebook wikipedia encyklopædi login søg search github gmail reddit netflix twitter instagram amazon linkedin " +
+                    "forside home undefined quantum browser indstillinger historik downloads bogmærker mail inbox side samt eller efter hvordan " +
+                    "hvad hvem artikel video https http www com ny fane den frie").split(" ")));
+
+    static List<String> interests(MainActivity a) {
+        Map<String, Double> freq = new HashMap<>();
+        JSONArray h = a.store.arr("history");
+        for (int i = 0; i < h.length() && i < 300; i++) {
+            JSONObject o = h.optJSONObject(i);
+            if (o == null) continue;
+            String url = o.optString("u");
+            double w = i < 40 ? 1.5 : 1.0;
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("^https?://[a-z]{2,3}\\.wikipedia\\.org/wiki/([^?#]+)").matcher(url);
+            if (m.find()) {
+                try {
+                    String t = java.net.URLDecoder.decode(m.group(1).replace("+", "%2B"), "UTF-8").replace('_', ' ');
+                    if (t.length() > 2 && !t.startsWith("Speciel") && !t.startsWith("Special") && !t.startsWith("Forside"))
+                        freq.merge(t, 3 * w, Double::sum);
+                } catch (Exception ignored) { }
+                continue;
+            }
+            String title = o.optString("t").replaceAll("\\s[–—|-]\\s.*$", "");
+            for (String wd : title.toLowerCase(Locale.ROOT).split("[^\\p{L}]+")) {
+                if (wd.length() >= 4 && !GENERIC.contains(wd)) freq.merge(wd, w, Double::sum);
+            }
+        }
+        List<Map.Entry<String, Double>> es = new ArrayList<>(freq.entrySet());
+        Collections.sort(es, (x, y) -> Double.compare(y.getValue(), x.getValue()));
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < es.size() && i < 12; i++) out.add(es.get(i).getKey());
+        return out;
+    }
+
+    private static final class Card { String title, text, why, url; }
+
+    static void dream(final MainActivity a) {
+        final Context c = a;
+        final List<String> auto = interests(a);
+        final Set<String> off = new HashSet<>();
+        final String[] lang = {a.store.str("dreamLang", "da")};
+        final LinearLayout body = Ui.vbox(c);
+        Ui.pad(body, c, 14, 4, 14, 20);
+        final Dialog d = Ui.full(c, "Dream Mode", body, true);
+
+        body.addView(Ui.text(c, "Dream Mode foreslår tilfældige, fascinerende Wikipedia-sider ud fra det, du selv læser. Interesserne bliver på telefonen, og kun et enkelt søgeord sendes til Wikipedia.", 13, Ui.DIM));
+        body.addView(Ui.bold(c, "Dine interesser (tryk for at slå til/fra)", 14, Ui.ACC));
+        final LinearLayout chips = Ui.vbox(c);
+        body.addView(chips);
+        final EditText add = new EditText(c);
+        add.setHint("Tilføj en interesse, f.eks. rumfart");
+        add.setHintTextColor(Ui.DIM);
+        add.setTextColor(Ui.TEXT);
+        add.setSingleLine(true);
+        add.setInputType(InputType.TYPE_CLASS_TEXT);
+        body.addView(add);
+        final TextView status = Ui.text(c, "", 14, Ui.TEXT);
+        final LinearLayout out = Ui.vbox(c);
+
+        final Runnable[] paintChips = new Runnable[1];
+        paintChips[0] = () -> {
+            chips.removeAllViews();
+            List<String> all = new ArrayList<>();
+            JSONArray cu = a.store.arr("dreamInterests");
+            for (int i = 0; i < cu.length(); i++) all.add(cu.optString(i));
+            for (String s : auto) if (!all.contains(s)) all.add(s);
+            if (all.isEmpty()) chips.addView(Ui.text(c, "Jeg har ikke set nok af din historik endnu. Tilføj nogle interesser, eller tryk Drøm for tilfældige sider.", 13, Ui.DIM));
+            LinearLayout row = null;
+            int width = 0;
+            for (final String s : all) {
+                if (row == null || width > 3) { row = Ui.hbox(c); chips.addView(row); width = 0; }
+                final boolean on = !off.contains(s);
+                TextView t = Ui.text(c, s, 13, on ? 0xFF1A1200 : Ui.TEXT);
+                t.setBackground(Ui.round(c, on ? Ui.ACC : Ui.SURF2, 16));
+                Ui.pad(t, c, 12, 6, 12, 6);
+                LinearLayout.LayoutParams p = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                p.setMargins(0, Ui.dp(c, 4), Ui.dp(c, 6), 0);
+                t.setLayoutParams(p);
+                t.setOnClickListener(v -> { if (!off.remove(s)) off.add(s); paintChips[0].run(); });
+                t.setOnLongClickListener(v -> {
+                    JSONArray cur = a.store.arr("dreamInterests");
+                    JSONArray nw = new JSONArray();
+                    boolean removed = false;
+                    for (int i = 0; i < cur.length(); i++) { if (s.equals(cur.optString(i))) removed = true; else nw.put(cur.optString(i)); }
+                    if (removed) { a.store.setArr("dreamInterests", nw); paintChips[0].run(); }
+                    return true;
+                });
+                row.addView(t);
+                width++;
+            }
+        };
+        paintChips[0].run();
+
+        body.addView(Ui.btn(c, "Tilføj interesse", v -> {
+            String s = add.getText().toString().trim();
+            if (s.isEmpty()) return;
+            JSONArray cur = a.store.arr("dreamInterests");
+            JSONArray nw = new JSONArray().put(s);
+            for (int i = 0; i < cur.length() && nw.length() < 20; i++) if (!s.equals(cur.optString(i))) nw.put(cur.optString(i));
+            a.store.setArr("dreamInterests", nw);
+            add.setText("");
+            paintChips[0].run();
+        }));
+
+        final LinearLayout langRow = Ui.hbox(c);
+        final TextView da = Ui.btn(c, "Dansk", null);
+        final TextView en = Ui.btn(c, "Engelsk", null);
+        final Runnable paintLang = () -> {
+            da.setBackground(Ui.round(c, "da".equals(lang[0]) ? Ui.ACC : Ui.SURF2, 10));
+            da.setTextColor("da".equals(lang[0]) ? 0xFF1A1200 : Ui.TEXT);
+            en.setBackground(Ui.round(c, "en".equals(lang[0]) ? Ui.ACC : Ui.SURF2, 10));
+            en.setTextColor("en".equals(lang[0]) ? 0xFF1A1200 : Ui.TEXT);
+        };
+        da.setOnClickListener(v -> { lang[0] = "da"; a.store.setStr("dreamLang", "da"); paintLang.run(); });
+        en.setOnClickListener(v -> { lang[0] = "en"; a.store.setStr("dreamLang", "en"); paintLang.run(); });
+        paintLang.run();
+        Ui.pad(langRow, c, 0, 10, 0, 0);
+        langRow.addView(da);
+        langRow.addView(en);
+        body.addView(langRow);
+
+        final boolean[] running = {false};
+        final LinearLayout btns = Ui.hbox(c);
+        Ui.pad(btns, c, 0, 10, 0, 10);
+        final Runnable[] go = new Runnable[1];
+        final boolean[] openFirst = {false};
+        go[0] = () -> {
+            if (running[0]) return;
+            running[0] = true;
+            status.setText("Drømmer …");
+            final List<String> terms = new ArrayList<>();
+            for (String s : allInterests(a, auto)) if (!off.contains(s)) terms.add(s);
+            final String lg = lang[0];
+            Ui.bg(() -> {
+                List<Card> res = null;
+                String err = null;
+                try { res = dreamFetch(a, terms, lg, 5); } catch (Exception e) { err = e.getMessage(); }
+                final List<Card> fr = res;
+                final String fe = err;
+                Ui.main(() -> {
+                    running[0] = false;
+                    out.removeAllViews();
+                    if (fe != null) { status.setText("Kunne ikke hente sider (" + fe + ")."); return; }
+                    if (fr == null || fr.isEmpty()) { status.setText("Jeg fandt ikke noget nyt lige nu. Prøv igen, eller skift sprog."); return; }
+                    status.setText("Her er nogle sider, du måske vil lide:");
+                    List<Card> show = new ArrayList<>(fr);
+                    if (openFirst[0]) {
+                        Card f = show.remove(0);
+                        markSeen(a, lg, f.title);
+                        d.dismiss();
+                        a.openUrl(f.url, true, false);
+                        return;
+                    }
+                    for (final Card cd : show) out.addView(cardView(a, d, cd, lg, out));
+                });
+            });
+        };
+        btns.addView(Ui.primary(c, "Drøm", v -> { openFirst[0] = false; go[0].run(); }));
+        btns.addView(Ui.btn(c, "Overrask mig", v -> { openFirst[0] = true; go[0].run(); }));
+        body.addView(btns);
+        body.addView(status);
+        body.addView(out);
+        d.show();
+    }
+
+    private static List<String> allInterests(MainActivity a, List<String> auto) {
+        List<String> all = new ArrayList<>();
+        JSONArray cu = a.store.arr("dreamInterests");
+        for (int i = 0; i < cu.length(); i++) all.add(cu.optString(i));
+        for (String s : auto) if (!all.contains(s)) all.add(s);
+        return all;
+    }
+
+    private static void markSeen(MainActivity a, String lang, String title) {
+        JSONArray cur = a.store.arr("dreamSeen");
+        JSONArray nw = new JSONArray();
+        for (int i = Math.max(0, cur.length() - 299); i < cur.length(); i++) nw.put(cur.optString(i));
+        nw.put(lang + ":" + title);
+        a.store.setArr("dreamSeen", nw);
+    }
+
+    private static android.view.View cardView(final MainActivity a, final Dialog d, final Card cd, final String lang, final LinearLayout parent) {
+        final Context c = a;
+        final LinearLayout card = Ui.card(c);
+        card.addView(Ui.bold(c, cd.title, 16, Ui.TEXT));
+        card.addView(Ui.text(c, brief(cd.text), 14, Ui.TEXT));
+        TextView why = Ui.text(c, cd.why, 12, Ui.DIM);
+        why.setTypeface(null, android.graphics.Typeface.ITALIC);
+        card.addView(why);
+        LinearLayout row = Ui.hbox(c);
+        Ui.pad(row, c, 0, 8, 0, 0);
+        row.addView(Ui.primary(c, "Åbn siden", v -> { markSeen(a, lang, cd.title); d.dismiss(); a.openUrl(cd.url, true, false); }));
+        row.addView(Ui.btn(c, "Ikke nu", v -> { markSeen(a, lang, cd.title); parent.removeView(card); }));
+        card.addView(row);
+        return card;
+    }
+
+    private static String brief(String t) {
+        String[] s = t.replace('\n', ' ').split("(?<=[.!?])\\s+");
+        String out = s.length >= 2 ? s[0] + " " + s[1] : t;
+        return out.length() > 330 ? out.substring(0, 327) + "…" : out;
+    }
+
+    private static String enc(String s) throws Exception { return URLEncoder.encode(s, "UTF-8"); }
+
+    private static List<Card> dreamFetch(MainActivity a, List<String> terms, String lang, int want) throws Exception {
+        Random rnd = new Random();
+        List<String> shuffled = new ArrayList<>(terms);
+        Collections.shuffle(shuffled, rnd);
+        String base = "https://" + lang + ".wikipedia.org/w/api.php?action=query&format=json&formatversion=2&";
+        Map<String, String> cands = new java.util.LinkedHashMap<>(); // titel -> hvorfor
+        Set<String> seen = new HashSet<>();
+        JSONArray sa = a.store.arr("dreamSeen");
+        for (int i = 0; i < sa.length(); i++) seen.add(sa.optString(i));
+        for (int k = 0; k < shuffled.size() && k < 3; k++) {
+            String term = shuffled.get(k);
+            String url = base + "list=search&srsearch=" + enc(term) + "&srlimit=8&srnamespace=0&sroffset=" + rnd.nextInt(20);
+            JSONObject sq = new JSONObject(Ai.get(url)).optJSONObject("query");
+            JSONArray hits = sq == null ? null : sq.optJSONArray("search");
+            if (hits == null) continue;
+            for (int i = 0; i < hits.length(); i++) {
+                String t = hits.getJSONObject(i).optString("title");
+                if (!cands.containsKey(t)) cands.put(t, "Fordi du interesserer dig for " + term);
+            }
+        }
+        JSONObject rq = new JSONObject(Ai.get(base + "list=random&rnnamespace=0&rnlimit=8")).optJSONObject("query");
+        if (rq != null && rq.optJSONArray("random") != null) {
+            JSONArray r = rq.getJSONArray("random");
+            for (int i = 0; i < r.length(); i++) {
+                String t = r.getJSONObject(i).optString("title");
+                if (!cands.containsKey(t)) cands.put(t, "Helt tilfældigt");
+            }
+        }
+        List<String> titles = new ArrayList<>();
+        for (String t : cands.keySet()) {
+            if (seen.contains(lang + ":" + t) || t.matches("^(Liste over|List of|Kategori|Wikipedia).*")) continue;
+            titles.add(t);
+        }
+        Collections.shuffle(titles, rnd);
+        if (titles.size() > 18) titles = new ArrayList<>(titles.subList(0, 18));
+        if (titles.isEmpty()) return new ArrayList<>();
+        StringBuilder tj = new StringBuilder();
+        for (String t : titles) { if (tj.length() > 0) tj.append('|'); tj.append(t); }
+        String ex = base + "prop=extracts%7Cinfo&exintro=1&explaintext=1&exchars=520&exlimit=18&inprop=url&redirects=1&titles=" + enc(tj.toString());
+        JSONObject q = new JSONObject(Ai.get(ex)).optJSONObject("query");
+        JSONArray pages = q == null ? null : q.optJSONArray("pages");
+        List<Card> mine = new ArrayList<>();
+        List<Card> random = new ArrayList<>();
+        if (pages != null) {
+            for (int i = 0; i < pages.length(); i++) {
+                JSONObject p = pages.getJSONObject(i);
+                String text = p.optString("extract");
+                String title = p.optString("title");
+                if (text.length() < 150 || text.matches("(?is).*(kan henvise til|may refer to|flertydig).*")) continue;
+                Card cd = new Card();
+                cd.title = title;
+                cd.text = text;
+                String why = cands.get(title);
+                cd.why = why == null ? "Helt tilfældigt" : why;
+                cd.url = p.optString("fullurl", "https://" + lang + ".wikipedia.org/wiki/" + enc(title.replace(' ', '_')));
+                if ("Helt tilfældigt".equals(cd.why)) random.add(cd); else mine.add(cd);
+            }
+        }
+        List<Card> res = new ArrayList<>();
+        int rn = Math.min(2, random.size());
+        for (int i = 0; i < mine.size() && res.size() < want - rn; i++) res.add(mine.get(i));
+        for (int i = 0; i < rn; i++) res.add(random.get(i));
+        Collections.shuffle(res, rnd);
+        return res.size() > want ? new ArrayList<>(res.subList(0, want)) : res;
+    }
+
+    // ------------------------------------------------------------------ tidszoner
+    private static final String[][] CITIES = {
+            {"Europe/Copenhagen", "København"}, {"Europe/London", "London"}, {"America/New_York", "New York"},
+            {"America/Los_Angeles", "Los Angeles"}, {"Asia/Dubai", "Dubai"}, {"Asia/Bangkok", "Bangkok"},
+            {"Asia/Tokyo", "Tokyo"}, {"Australia/Sydney", "Sydney"}};
+
+    static String hm(String tzId, long now) {
+        SimpleDateFormat f = new SimpleDateFormat("HH:mm", Locale.ROOT);
+        f.setTimeZone(TimeZone.getTimeZone(tzId));
+        return f.format(new Date(now));
+    }
+
+    static String diffText(String homeId, String hereId, long now) {
+        int off = (TimeZone.getTimeZone(hereId).getOffset(now) - TimeZone.getTimeZone(homeId).getOffset(now)) / 60000;
+        if (off == 0) return "Samme tid som hjemme";
+        int ab = Math.abs(off);
+        String h = ab / 60 + (ab % 60 == 0 ? "" : ":" + String.format(Locale.ROOT, "%02d", ab % 60)) + " t";
+        return off > 0 ? "Her er " + h + " foran hjemme" : "Her er " + h + " bagud for hjemme";
+    }
+
+    static void timezones(final MainActivity a) {
+        final Context c = a;
+        final LinearLayout body = Ui.vbox(c);
+        Ui.pad(body, c, 14, 4, 14, 20);
+        final Dialog d = Ui.full(c, "Tidszoner", body, true);
+        final Runnable[] paint = new Runnable[1];
+        paint[0] = () -> {
+            body.removeAllViews();
+            long now = System.currentTimeMillis();
+            String here = TimeZone.getDefault().getID();
+            String home = a.store.str("homeTz", here);
+            LinearLayout card = Ui.card(c);
+            card.addView(Ui.text(c, "Her (" + here + ")", 12, Ui.DIM));
+            card.addView(Ui.bold(c, hm(here, now), 30, Ui.TEXT));
+            card.addView(Ui.text(c, "Hjemme (" + home + "): " + hm(home, now), 14, Ui.TEXT));
+            card.addView(Ui.text(c, diffText(home, here, now), 13, Ui.ACC));
+            body.addView(card);
+            if (!home.equals(here)) {
+                body.addView(Ui.btn(c, "Gør nuværende sted til hjem", v -> { a.store.setStr("homeTz", TimeZone.getDefault().getID()); paint[0].run(); }));
+            }
+            body.addView(Ui.text(c, "Telefonen skifter selv tidszone, når du rejser, og Quantum fortæller dig, når den ændrer sig.", 12, Ui.DIM));
+            body.addView(Ui.bold(c, "Verdensure", 14, Ui.ACC));
+            for (String[] ct : CITIES) {
+                LinearLayout row = Ui.hbox(c);
+                Ui.pad(row, c, 0, 8, 0, 8);
+                row.addView(Ui.text(c, ct[1], 15, Ui.TEXT), Ui.weight(1));
+                row.addView(Ui.bold(c, hm(ct[0], now), 15, Ui.TEXT));
+                body.addView(row);
+            }
+        };
+        paint[0].run();
+        d.show();
+    }
+
+    // ------------------------------------------------------------------ privatliv
+    static void privacy(final MainActivity a) {
+        final Context c = a;
+        final LinearLayout body = Ui.vbox(c);
+        Ui.pad(body, c, 14, 4, 14, 20);
+        final Dialog d = Ui.full(c, "Privacy Dashboard", body, true);
+        final Runnable[] paint = new Runnable[1];
+        paint[0] = () -> {
+            body.removeAllViews();
+            LinearLayout card = Ui.card(c);
+            card.addView(Ui.text(c, "Blokeret i alt", 12, Ui.DIM));
+            card.addView(Ui.bold(c, String.valueOf(a.blocker.total()), 32, Ui.ACC));
+            Tab t = a.activeTab();
+            card.addView(Ui.text(c, "På den her fane: " + (t == null ? 0 : t.blocked) + "   •   Liste: " + a.blocker.size() + " domæner", 13, Ui.TEXT));
+            body.addView(card);
+
+            Switch s1 = new Switch(c);
+            s1.setText("Bloker reklamer og trackere");
+            s1.setTextColor(Ui.TEXT);
+            s1.setChecked(a.store.bool("adblock", true));
+            s1.setOnCheckedChangeListener((b, on) -> a.store.setBool("adblock", on));
+            Ui.pad(s1, c, 0, 8, 0, 8);
+            body.addView(s1);
+            Switch s2 = new Switch(c);
+            s2.setText("Fjern sporings-parametre fra links");
+            s2.setTextColor(Ui.TEXT);
+            s2.setChecked(a.store.bool("stripParams", true));
+            s2.setOnCheckedChangeListener((b, on) -> a.store.setBool("stripParams", on));
+            Ui.pad(s2, c, 0, 8, 0, 8);
+            body.addView(s2);
+            if (t != null && t.url != null && t.url.startsWith("http")) {
+                final String host = android.net.Uri.parse(t.url).getHost();
+                if (host != null) {
+                    Switch s3 = new Switch(c);
+                    s3.setText("Tillad reklamer på " + Blocker.reg(host));
+                    s3.setTextColor(Ui.TEXT);
+                    s3.setChecked(a.blocker.allow.contains(Blocker.reg(host)));
+                    s3.setOnCheckedChangeListener((b, on) -> { if (on != a.blocker.allow.contains(Blocker.reg(host))) a.blocker.toggleAllow(host); });
+                    Ui.pad(s3, c, 0, 8, 0, 8);
+                    body.addView(s3);
+                }
+            }
+            body.addView(Ui.bold(c, "Mest blokerede", 14, Ui.ACC));
+            List<Map.Entry<String, Integer>> es = new ArrayList<>(a.blocker.byDomain.entrySet());
+            Collections.sort(es, (x, y) -> y.getValue() - x.getValue());
+            if (es.isEmpty()) body.addView(Ui.text(c, "Intet blokeret endnu. Gå på nettet, så fylder det op.", 13, Ui.DIM));
+            for (int i = 0; i < es.size() && i < 10; i++) {
+                LinearLayout row = Ui.hbox(c);
+                Ui.pad(row, c, 0, 5, 0, 5);
+                row.addView(Ui.text(c, es.get(i).getKey(), 14, Ui.TEXT), Ui.weight(1));
+                row.addView(Ui.text(c, String.valueOf(es.get(i).getValue()), 14, Ui.DIM));
+                body.addView(row);
+            }
+            body.addView(Ui.btn(c, "Nulstil tælleren", v -> {
+                a.blocker.byDomain.clear();
+                a.blocker.sessionCount = 0;
+                a.store.setLng("blockedTotalBase", 0);
+                a.store.setObj("blockedDomains", new JSONObject());
+                paint[0].run();
+            }));
+        };
+        paint[0].run();
+        d.show();
+    }
+
+    // ------------------------------------------------------------------ indstillinger
+    static void settings(final MainActivity a) {
+        final Context c = a;
+        final LinearLayout body = Ui.vbox(c);
+        Ui.pad(body, c, 14, 4, 14, 20);
+        final Dialog d = Ui.full(c, "Indstillinger", body, true);
+
+        body.addView(Ui.bold(c, "Søgemaskine", 14, Ui.ACC));
+        final String[] names = {"Google", "DuckDuckGo", "Bing", "Ecosia"};
+        final String[] urls = {"https://www.google.com/search?q=", "https://duckduckgo.com/?q=", "https://www.bing.com/search?q=", "https://www.ecosia.org/search?q="};
+        final TextView cur = Ui.text(c, "", 14, Ui.TEXT);
+        final Runnable showCur = () -> {
+            String u = a.store.str("search", urls[0]);
+            for (int i = 0; i < urls.length; i++) if (urls[i].equals(u)) cur.setText("Nu: " + names[i]);
+        };
+        showCur.run();
+        body.addView(cur);
+        body.addView(Ui.btn(c, "Skift søgemaskine", v -> {
+            Runnable[] acts = new Runnable[names.length];
+            for (int i = 0; i < names.length; i++) {
+                final int k = i;
+                acts[i] = () -> { a.store.setStr("search", urls[k]); showCur.run(); };
+            }
+            Ui.choose(c, "Søgemaskine", names, acts);
+        }));
+
+        Switch dark = new Switch(c);
+        dark.setText("Gør lyse sider mørke (hvis telefonen kan)");
+        dark.setTextColor(Ui.TEXT);
+        dark.setChecked(a.store.bool("forceDark", false));
+        dark.setOnCheckedChangeListener((b, on) -> { a.store.setBool("forceDark", on); a.applyDark(); });
+        Ui.pad(dark, c, 0, 14, 0, 8);
+        body.addView(dark);
+
+        Switch desk = new Switch(c);
+        desk.setText("Startside = ny fane-siden");
+        desk.setTextColor(Ui.TEXT);
+        desk.setChecked(a.store.bool("newtabHome", true));
+        desk.setOnCheckedChangeListener((b, on) -> a.store.setBool("newtabHome", on));
+        Ui.pad(desk, c, 0, 8, 0, 8);
+        body.addView(desk);
+
+        body.addView(Ui.bold(c, "Data", 14, Ui.ACC));
+        body.addView(Ui.btn(c, "Ryd historik, cache og cookies", v ->
+                Ui.dlg(c).setTitle("Ryd browserdata?").setMessage("Det logger dig ud af sider, du er logget ind på. Bogmærker beholdes.")
+                        .setPositiveButton("Ryd", (dd, w) -> a.clearData())
+                        .setNegativeButton("Annullér", null).show()));
+
+        body.addView(Ui.bold(c, "Om", 14, Ui.ACC));
+        body.addView(Ui.text(c, "Quantum Browser til Android, version 1.0.\nAI kører på din egen Cloudflare-server. Din kontokode: "
+                + a.store.str("key", "") + "\nDen samme kode kan bruges på andre enheder.", 13, Ui.DIM));
+        d.show();
+    }
+}
