@@ -130,5 +130,17 @@ final class Sheet {
         d.setContentView(box);
         d.setCanceledOnTouchOutside(true);
         d.show();
+        // Bredden skal sættes efter show(), ellers krymper dialogen til indholdets bredde
+        Window w2 = d.getWindow();
+        if (w2 != null) {
+            w2.getDecorView().setPadding(0, 0, 0, 0);
+            android.view.WindowManager.LayoutParams lp = w2.getAttributes();
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            lp.gravity = Gravity.BOTTOM;
+            lp.dimAmount = 0.55f;
+            w2.setAttributes(lp);
+            w2.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        }
     }
 }

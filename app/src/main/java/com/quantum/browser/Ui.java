@@ -139,6 +139,7 @@ final class Ui {
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
             w.setStatusBarColor(BG);
             w.setNavigationBarColor(BG);
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         }
         LinearLayout root = vbox(c);
         root.setBackgroundColor(BG);
