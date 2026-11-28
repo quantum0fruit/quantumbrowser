@@ -58,6 +58,8 @@ public class MainActivity extends Activity {
             + "var ps=[].slice.call(r.querySelectorAll('h1,h2,h3,p,li')).filter(function(e){return !e.closest('nav,header,footer,aside,form');})"
             + ".map(function(p){return (p.innerText||'').trim();}).filter(function(t){return t.length>25;});return ps.join('\\n').slice(0,9000);})()";
     private static final int REQ_FILE = 71;
+    private static final int REQ_IMPORT = 72;
+    Runnable importDone;
 
     Store store;
     Blocker blocker;
@@ -533,9 +535,27 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == REQ_IMPORT) {
+            if (res == RESULT_OK && data != null && data.getData() != null) {
+                final Uri uri = data.getData();
+                Panels.importFile(this, uri);
+            }
+            return;
+        }
         if (req == REQ_FILE && fileCb != null) {
             fileCb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
             fileCb = null;
+        }
+    }
+
+    void pickImportFile() {
+        try {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            startActivityForResult(i, REQ_IMPORT);
+        } catch (Exception e) {
+            Toast.makeText(this, "Kunne ikke åbne filvælgeren", Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -665,6 +685,7 @@ public class MainActivity extends Activity {
                 .quick(Icon.SHARE, "Del", () -> { if (web) share(t.url); })
                 .row(Icon.BOOKMARK, "Bogmærker", () -> Panels.bookmarks(this))
                 .row(Icon.CLOCK, "Historik", () -> Panels.history(this))
+                .row(Icon.DOWNLOAD, "Importér data", "Fra Chrome, Edge, Firefox eller computeren", () -> Panels.importer(this))
                 .row(Icon.DOWNLOAD, "Downloads", () -> { try { startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)); } catch (Exception ignored) { } })
                 .sub(Icon.SPARKLE, "AI og opdagelse", this::aiMenu)
                 .sub(Icon.GRID, "Værktøjer", this::toolsMenu)

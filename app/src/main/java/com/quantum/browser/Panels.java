@@ -99,6 +99,75 @@ final class Panels {
         a.store.setArr("history", out);
     }
 
+    // ------------------------------------------------------------------ importér data
+    private static TextView impStatus;
+
+    static void importer(final MainActivity a) {
+        final Context c = a;
+        final LinearLayout body = Ui.vbox(c);
+        Ui.pad(body, c, 14, 4, 14, 20);
+        final Dialog d = Ui.full(c, "Importér data", body, true);
+        impStatus = Ui.text(c, "", 13, Ui.ACC);
+
+        body.addView(Ui.bold(c, "Fra computeren (Quantum)", 14, Ui.ACC));
+        body.addView(Ui.text(c, "Åbn Quantum Browser på computeren → Menu → Mere → Importér data → \"Send til telefonen\". Skriv så koden, der vises, her.", 13, Ui.DIM));
+        final EditText code = new EditText(c);
+        code.setHint("Kode fra computeren");
+        code.setTextColor(Ui.TEXT);
+        code.setHintTextColor(Ui.DIM);
+        code.setSingleLine(true);
+        code.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        body.addView(code);
+        body.addView(Ui.primary(c, "Hent fra computeren", v -> {
+            final String k = code.getText().toString().trim();
+            if (k.length() < 16) { impStatus.setText("Koden er for kort. Kopiér hele koden fra computeren."); return; }
+            impStatus.setText("Henter…");
+            Ui.bg(() -> {
+                try {
+                    Importer.Result r = Importer.fetchTransfer(k);
+                    int[] n = Importer.merge(a.store, r);
+                    Importer.deleteTransfer(k);
+                    final String msg = n[0] + " nye bogmærker og " + n[1] + " nye sider i historikken.";
+                    Ui.main(() -> impStatus.setText(msg));
+                } catch (Exception e) {
+                    final String m = e.getMessage();
+                    Ui.main(() -> impStatus.setText("Det lykkedes ikke: " + m));
+                }
+            });
+        }));
+
+        body.addView(Ui.bold(c, "Fra en fil", 14, Ui.ACC));
+        body.addView(Ui.text(c, "Chrome og Edge på computeren: åbn chrome://bookmarks eller edge://favorites → ⋮ → Eksportér bogmærker. Send filen til telefonen (fx via Drev eller mail), og vælg den her. Virker også med Firefox, Opera og Safari.", 13, Ui.DIM));
+        body.addView(Ui.primary(c, "Vælg fil…", v -> a.pickImportFile()));
+
+        body.addView(Ui.bold(c, "Fra Chrome på telefonen", 14, Ui.ACC));
+        body.addView(Ui.text(c, "Android lader ikke apps læse hinandens data. Åbn i stedet Chrome på computeren og brug en af metoderne ovenfor.", 13, Ui.DIM));
+        body.addView(Ui.text(c, "Adgangskoder og cookies kan ikke importeres.", 12, Ui.DIM));
+        body.addView(impStatus);
+        d.show();
+    }
+
+    static void importFile(final MainActivity a, final android.net.Uri uri) {
+        Toast.makeText(a, "Læser filen…", Toast.LENGTH_SHORT).show();
+        Ui.bg(() -> {
+            String msg;
+            try {
+                java.io.InputStream is = a.getContentResolver().openInputStream(uri);
+                String txt = Importer.readAll(is, 30 * 1024 * 1024);
+                is.close();
+                int[] n = Importer.merge(a.store, Importer.parse(txt));
+                msg = "Importerede " + n[0] + " bogmærker" + (n[1] > 0 ? " og " + n[1] + " sider" : "") + ".";
+            } catch (Exception e) {
+                msg = "Det lykkedes ikke: " + e.getMessage();
+            }
+            final String m = msg;
+            Ui.main(() -> {
+                Toast.makeText(a, m, Toast.LENGTH_LONG).show();
+                if (impStatus != null) impStatus.setText(m);
+            });
+        });
+    }
+
     // ------------------------------------------------------------------ AI-sidelæser
     static void reader(final MainActivity a) {
         final Context c = a;
@@ -587,6 +656,7 @@ final class Panels {
         body.addView(desk);
 
         body.addView(Ui.bold(c, "Data", 14, Ui.ACC));
+        body.addView(Ui.btn(c, "Importér bogmærker og historik", v -> importer(a)));
         body.addView(Ui.btn(c, "Ryd historik, cache og cookies", v ->
                 Ui.dlg(c).setTitle("Ryd browserdata?").setMessage("Det logger dig ud af sider, du er logget ind på. Bogmærker beholdes.")
                         .setPositiveButton("Ryd", (dd, w) -> a.clearData())
