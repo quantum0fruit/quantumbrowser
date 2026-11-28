@@ -60,6 +60,7 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 71;
     private static final int REQ_IMPORT = 72;
     Runnable importDone;
+    String lastGoogleHeaderUrl;
 
     Store store;
     Blocker blocker;
@@ -366,7 +367,7 @@ public class MainActivity extends Activity {
         s.setUseWideViewPort(true);
         s.setLoadWithOverviewMode(true);
         s.setAllowContentAccess(false);
-        if (defaultUa == null) defaultUa = s.getUserAgentString().replace("; wv", "");
+        if (defaultUa == null) defaultUa = s.getUserAgentString().replace("; wv", "").replace("Version/4.0 ", "");
         s.setUserAgentString(defaultUa);
         if (tab.incognito) {
             s.setCacheMode(WebSettings.LOAD_NO_CACHE);
@@ -404,6 +405,16 @@ public class MainActivity extends Activity {
                 String url = req.getUrl().toString();
                 String scheme = req.getUrl().getScheme();
                 if ("http".equals(scheme) || "https".equals(scheme)) {
+                    // Google afviser WebView-login pga. headeren X-Requested-With (app-navnet). Send den tom på Googles login-sider.
+                    if (req.isForMainFrame() && req.getUrl().getHost() != null && req.getUrl().getHost().endsWith("google.com") && !"POST".equals(req.getMethod())
+                            && (req.getUrl().getHost().startsWith("accounts.") || req.getUrl().getPath().startsWith("/signin") || req.getUrl().getPath().startsWith("/ServiceLogin"))
+                            && !url.equals(lastGoogleHeaderUrl)) {
+                        lastGoogleHeaderUrl = url;
+                        java.util.Map<String, String> hdr = new java.util.HashMap<>();
+                        hdr.put("X-Requested-With", "");
+                        view.loadUrl(url, hdr);
+                        return true;
+                    }
                     if (req.isForMainFrame() && store.bool("stripParams", true)) {
                         String clean = Blocker.strip(url);
                         if (clean != null) { view.loadUrl(clean); return true; }
