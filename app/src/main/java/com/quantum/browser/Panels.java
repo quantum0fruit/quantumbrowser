@@ -155,8 +155,13 @@ final class Panels {
                 java.io.InputStream is = a.getContentResolver().openInputStream(uri);
                 String txt = Importer.readAll(is, 30 * 1024 * 1024);
                 is.close();
-                int[] n = Importer.merge(a.store, Importer.parse(txt));
-                msg = "Importerede " + n[0] + " bogmærker" + (n[1] > 0 ? " og " + n[1] + " sider" : "") + ".";
+                if (Pw.looksLikeCsv(txt)) {
+                    int[] n = a.pw.importCsv(txt);
+                    msg = "Importerede " + n[0] + " adgangskoder" + (n[1] > 0 ? " (" + n[1] + " sprunget over)" : "") + ".";
+                } else {
+                    int[] n = Importer.merge(a.store, Importer.parse(txt));
+                    msg = "Importerede " + n[0] + " bogmærker" + (n[1] > 0 ? " og " + n[1] + " sider" : "") + ".";
+                }
             } catch (Exception e) {
                 msg = "Det lykkedes ikke: " + e.getMessage();
             }
@@ -166,6 +171,102 @@ final class Panels {
                 if (impStatus != null) impStatus.setText(m);
             });
         });
+    }
+
+    // ------------------------------------------------------------------ adgangskoder
+    static void passwords(final MainActivity a) {
+        final Context c = a;
+        final LinearLayout body = Ui.vbox(c);
+        Ui.pad(body, c, 12, 4, 12, 16);
+        final Dialog d = Ui.full(c, "Adgangskoder", body, true);
+        final Runnable[] fill = new Runnable[1];
+        fill[0] = () -> {
+            body.removeAllViews();
+            Switch on = new Switch(c);
+            on.setText("Spørg, om adgangskoder skal gemmes, og tilbyd gemte logins");
+            on.setTextColor(Ui.TEXT);
+            on.setChecked(a.store.bool("pwOn", true));
+            on.setOnCheckedChangeListener((b, v) -> a.store.setBool("pwOn", v));
+            Ui.pad(on, c, 2, 6, 2, 6);
+            body.addView(on);
+            body.addView(Ui.text(c, "Krypteres med en nøgle i telefonens sikre lager og bliver kun på telefonen. Du skal bekræfte med skærmlåsen for at se eller kopiere en kode. I inkognito gemmes intet.", 12, Ui.DIM));
+            LinearLayout bar = Ui.hbox(c);
+            bar.addView(Ui.primary(c, "Tilføj", v -> editPw(a, null, fill[0])));
+            bar.addView(Ui.btn(c, "Importér CSV", v -> { d.dismiss(); a.pickImportFile(); }));
+            body.addView(bar);
+            body.addView(Ui.text(c, "Fra Chrome/Edge på computeren: Eksportér adgangskoder som CSV, send filen til telefonen og vælg den med \"Importér CSV\".", 12, Ui.DIM));
+            java.util.List<Pw.Item> items = a.pw.all();
+            java.util.Collections.sort(items, (x, y) -> x.host().compareTo(y.host()));
+            if (items.isEmpty()) body.addView(Ui.text(c, "Ingen gemte adgangskoder endnu. Når du logger ind et sted, spørger Quantum, om koden skal gemmes.", 14, Ui.DIM));
+            for (final Pw.Item it : items) {
+                LinearLayout row = Ui.vbox(c);
+                row.setBackground(Ui.round(c, Ui.SURF, 10));
+                Ui.pad(row, c, 12, 9, 12, 9);
+                LinearLayout.LayoutParams p = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                p.setMargins(0, Ui.dp(c, 6), 0, 0);
+                row.setLayoutParams(p);
+                row.addView(Ui.text(c, it.host(), 15, Ui.TEXT));
+                row.addView(Ui.text(c, it.user.isEmpty() ? "(intet brugernavn)" : it.user, 12, Ui.DIM));
+                row.setOnClickListener(v -> Ui.choose(c, it.host(), new String[]{"Vis adgangskode", "Kopiér adgangskode", "Åbn siden", "Rediger", "Slet"}, new Runnable[]{
+                        () -> a.authThen(() -> {
+                            try { Ui.dlg(c).setTitle(it.host()).setMessage(it.user + "\n\n" + a.pw.dec(it.pw)).setPositiveButton("Luk", null).show(); }
+                            catch (Exception e) { Toast.makeText(c, "Kunne ikke dekryptere", Toast.LENGTH_SHORT).show(); }
+                        }),
+                        () -> a.authThen(() -> {
+                            try {
+                                android.content.ClipboardManager cm = (android.content.ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
+                                final String pass = a.pw.dec(it.pw);
+                                android.content.ClipData cd = android.content.ClipData.newPlainText("Adgangskode", pass);
+                                if (android.os.Build.VERSION.SDK_INT >= 33) { android.os.PersistableBundle pb = new android.os.PersistableBundle(); pb.putBoolean("android.content.extra.IS_SENSITIVE", true); cd.getDescription().setExtras(pb); }
+                                cm.setPrimaryClip(cd);
+                                Toast.makeText(c, "Kopieret. Ryddes om 30 sekunder.", Toast.LENGTH_SHORT).show();
+                                Ui.later(() -> { try { android.content.ClipData cur = cm.getPrimaryClip(); if (cur != null && cur.getItemCount() > 0 && pass.contentEquals(cur.getItemAt(0).getText())) { if (android.os.Build.VERSION.SDK_INT >= 28) cm.clearPrimaryClip(); else cm.setPrimaryClip(android.content.ClipData.newPlainText("", "")); } } catch (Exception ignored) { } }, 30000);
+                            } catch (Exception e) { Toast.makeText(c, "Kunne ikke kopiere", Toast.LENGTH_SHORT).show(); }
+                        }),
+                        () -> { d.dismiss(); a.openUrl(it.origin, true, false); },
+                        () -> a.authThen(() -> editPw(a, it, fill[0])),
+                        () -> Ui.dlg(c).setTitle("Slet?").setMessage(it.host()).setPositiveButton("Slet", (dd, w) -> { a.pw.remove(it.id); fill[0].run(); }).setNegativeButton("Annullér", null).show()
+                }));
+                body.addView(row);
+            }
+        };
+        fill[0].run();
+        d.show();
+    }
+
+    private static void editPw(final MainActivity a, final Pw.Item it, final Runnable done) {
+        final Context c = a;
+        LinearLayout box = Ui.vbox(c);
+        Ui.pad(box, c, 20, 8, 20, 0);
+        final EditText site = new EditText(c);
+        site.setHint("eksempel.dk");
+        site.setSingleLine(true);
+        site.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        final EditText user = new EditText(c);
+        user.setHint("Brugernavn eller e-mail");
+        user.setSingleLine(true);
+        user.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        final EditText pass = new EditText(c);
+        pass.setHint(it != null ? "Ny adgangskode (tom = uændret)" : "Adgangskode");
+        pass.setSingleLine(true);
+        pass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        if (it != null) { site.setText(it.origin); site.setEnabled(false); user.setText(it.user); }
+        box.addView(site);
+        box.addView(user);
+        box.addView(pass);
+        box.addView(Ui.btn(c, "Lav stærk kode", v -> { pass.setText(Pw.generate(20)); pass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD); }));
+        Ui.dlg(c).setTitle(it != null ? "Rediger " + it.host() : "Tilføj adgangskode").setView(box)
+                .setPositiveButton("Gem", (dd, w) -> {
+                    try {
+                        if (it != null) a.pw.update(it.id, user.getText().toString().trim(), pass.getText().toString());
+                        else {
+                            String o = site.getText().toString().trim();
+                            if (!o.startsWith("http")) o = "https://" + o;
+                            a.pw.save(o, user.getText().toString().trim(), pass.getText().toString());
+                        }
+                        done.run();
+                    } catch (Exception e) { Toast.makeText(c, "Kunne ikke gemme: " + e.getMessage(), Toast.LENGTH_LONG).show(); }
+                }).setNegativeButton("Annullér", null).show();
     }
 
     // ------------------------------------------------------------------ AI-sidelæser
@@ -657,6 +758,7 @@ final class Panels {
 
         body.addView(Ui.bold(c, "Data", 14, Ui.ACC));
         body.addView(Ui.btn(c, "Importér bogmærker og historik", v -> importer(a)));
+        body.addView(Ui.btn(c, "Adgangskoder", v -> passwords(a)));
         body.addView(Ui.btn(c, "Ryd historik, cache og cookies", v ->
                 Ui.dlg(c).setTitle("Ryd browserdata?").setMessage("Det logger dig ud af sider, du er logget ind på. Bogmærker beholdes.")
                         .setPositiveButton("Ryd", (dd, w) -> a.clearData())

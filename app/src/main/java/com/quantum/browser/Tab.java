@@ -10,6 +10,7 @@ final class Tab {
     boolean desktop;
     volatile String url = "";
     String title = "";
+    boolean fillAsked;
     int blocked;
     int progress;
     android.graphics.Bitmap thumb;

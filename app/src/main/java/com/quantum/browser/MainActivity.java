@@ -59,6 +59,10 @@ public class MainActivity extends Activity {
             + ".map(function(p){return (p.innerText||'').trim();}).filter(function(t){return t.length>25;});return ps.join('\\n').slice(0,9000);})()";
     private static final int REQ_FILE = 71;
     private static final int REQ_IMPORT = 72;
+    private static final int REQ_AUTH = 73;
+    Pw pw;
+    private String pwScript = "";
+    private Runnable pendingAuth;
     Runnable importDone;
     String lastGoogleHeaderUrl;
 
@@ -87,6 +91,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         store = new Store(this);
+        pw = new Pw(store);
         blocker = new Blocker(store);
         blocker.load(this);
         ai = new Ai(store);
@@ -379,6 +384,7 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 29 && store.bool("forceDark", false)) s.setForceDark(WebSettings.FORCE_DARK_ON);
         wv.setBackgroundColor(Ui.BG);
         wv.addJavascriptInterface(new Bridge(tab), "Q");
+        if (!tab.incognito) wv.addJavascriptInterface(new PwBridge(tab), "QPW");
 
         wv.setDownloadListener((url, ua, cd, mime, len) -> download(url, ua, cd, mime));
         wv.setOnLongClickListener(v -> {
@@ -452,6 +458,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPageStarted(WebView view, String url, Bitmap fav) {
                 tab.url = url;
+                tab.fillAsked = false;
                 tab.blocked = 0;
                 tab.progress = 5;
                 if (url != null && url.startsWith("file:///android_asset/newtab")) tab.title = "Ny fane";
@@ -461,6 +468,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 tab.url = url;
+                if (!tab.incognito && url != null && url.startsWith("http") && store.bool("pwOn", true)) view.evaluateJavascript(pwScript(), null);
                 tab.progress = 100;
                 String ttl = view.getTitle();
                 if (ttl != null && !ttl.isEmpty() && !tab.isNewTab()) tab.title = ttl;
@@ -546,6 +554,12 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == REQ_AUTH) {
+            Runnable r = pendingAuth;
+            pendingAuth = null;
+            if (res == RESULT_OK && r != null) r.run();
+            return;
+        }
         if (req == REQ_IMPORT) {
             if (res == RESULT_OK && data != null && data.getData() != null) {
                 final Uri uri = data.getData();
@@ -557,6 +571,79 @@ public class MainActivity extends Activity {
             fileCb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
             fileCb = null;
         }
+    }
+
+    // ---------------------------------------------------------------- adgangskoder
+    private String pwScript() {
+        if (pwScript.isEmpty()) {
+            try (java.io.InputStream is = getAssets().open("pw.js")) { pwScript = Importer.readAll(is, 200000); } catch (Exception ignored) { }
+        }
+        return pwScript;
+    }
+
+    /** Beder om telefonens skærmlås, før noget følsomt vises. Hvis telefonen ikke har skærmlås, køres handlingen direkte. */
+    void authThen(Runnable r) {
+        try {
+            android.app.KeyguardManager km = (android.app.KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+            if (km != null && km.isDeviceSecure()) {
+                Intent i = km.createConfirmDeviceCredentialIntent("Bekræft, at det er dig", "For at se adgangskoder");
+                if (i != null) { pendingAuth = r; startActivityForResult(i, REQ_AUTH); return; }
+            }
+        } catch (Exception ignored) { }
+        r.run();
+    }
+
+    private void offerSave(final Tab t, String json) {
+        try {
+            if (!store.bool("pwOn", true) || t.incognito || t != active || isFinishing()) return;
+            JSONObject o = new JSONObject(json);
+            final String origin = o.optString("origin"), user = o.optString("user"), pass = o.optString("pw");
+            if (pass.isEmpty() || pass.length() > 500 || !Pw.hostOf(origin).equals(Pw.hostOf(t.url))) return;
+            final String host = Pw.hostOf(origin);
+            if (pw.never(host)) return;
+            final Pw.Item ex = pw.find(origin, user);
+            if (ex != null) { try { if (pass.equals(pw.dec(ex.pw))) return; } catch (Exception ignored) { } }
+            if (!pw.available()) { Toast.makeText(this, "Adgangskoder kan ikke gemmes: telefonens kryptering er ikke tilgængelig.", Toast.LENGTH_LONG).show(); return; }
+            final boolean upd = ex != null;
+            Ui.later(() -> {
+                if (isFinishing()) return;
+                Ui.dlg(this).setTitle(upd ? "Opdatér adgangskoden?" : "Vil du gemme adgangskoden?")
+                        .setMessage(host + (user.isEmpty() ? "" : "\n" + user) + "\n\nGemmes krypteret på telefonen.")
+                        .setPositiveButton(upd ? "Opdatér" : "Gem", (d, w) -> {
+                            try { pw.save(origin, user, pass); Toast.makeText(this, upd ? "Adgangskoden er opdateret" : "Adgangskoden er gemt", Toast.LENGTH_SHORT).show(); }
+                            catch (Exception e) { Toast.makeText(this, "Kunne ikke gemme: " + e.getMessage(), Toast.LENGTH_LONG).show(); }
+                        })
+                        .setNeutralButton("Aldrig her", (d, w) -> { pw.setNever(host, true); Toast.makeText(this, "Spørger ikke igen på " + host, Toast.LENGTH_SHORT).show(); })
+                        .setNegativeButton("Ikke nu", null).show();
+            }, 700);
+        } catch (Exception ignored) { }
+    }
+
+    private void offerFill(final Tab t) {
+        if (!store.bool("pwOn", true) || t.incognito || t != active || t.fillAsked || isFinishing() || t.wv == null) return;
+        final java.util.List<Pw.Item> items = pw.forHost(Pw.hostOf(t.url));
+        if (items.isEmpty()) return;
+        t.fillAsked = true;
+        String[] labels = new String[items.size()];
+        Runnable[] acts = new Runnable[items.size()];
+        for (int i = 0; i < items.size(); i++) {
+            final Pw.Item it = items.get(i);
+            labels[i] = it.user.isEmpty() ? "(intet brugernavn)" : it.user;
+            acts[i] = () -> {
+                try {
+                    String pass = pw.dec(it.pw);
+                    if (t.wv != null && Pw.hostOf(t.url).equals(it.host())) t.wv.evaluateJavascript("window.__qpwFill(" + JSONObject.quote(it.user) + "," + JSONObject.quote(pass) + ")", null);
+                } catch (Exception e) { Toast.makeText(this, "Kunne ikke hente adgangskoden", Toast.LENGTH_SHORT).show(); }
+            };
+        }
+        Ui.choose(this, "Gemte logins: " + Pw.hostOf(t.url), labels, acts);
+    }
+
+    private final class PwBridge {
+        final Tab tab;
+        PwBridge(Tab tab) { this.tab = tab; }
+        @JavascriptInterface public void submit(final String json) { runOnUiThread(() -> offerSave(tab, json)); }
+        @JavascriptInterface public void focus() { runOnUiThread(() -> offerFill(tab)); }
     }
 
     void pickImportFile() {
@@ -696,6 +783,7 @@ public class MainActivity extends Activity {
                 .quick(Icon.SHARE, "Del", () -> { if (web) share(t.url); })
                 .row(Icon.BOOKMARK, "Bogmærker", () -> Panels.bookmarks(this))
                 .row(Icon.CLOCK, "Historik", () -> Panels.history(this))
+                .row(Icon.SHIELD, "Adgangskoder", "Gemte logins, krypteret på telefonen", () -> Panels.passwords(this))
                 .row(Icon.DOWNLOAD, "Importér data", "Fra Chrome, Edge, Firefox eller computeren", () -> Panels.importer(this))
                 .row(Icon.DOWNLOAD, "Downloads", () -> { try { startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)); } catch (Exception ignored) { } })
                 .sub(Icon.SPARKLE, "AI og opdagelse", this::aiMenu)
