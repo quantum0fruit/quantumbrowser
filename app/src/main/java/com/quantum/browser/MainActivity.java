@@ -92,6 +92,7 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         store = new Store(this);
         pw = new Pw(store);
+        if (Account.loggedIn(store)) new Thread(() -> { try { Account.syncBookmarks(store); } catch (Exception ignored) { } }).start();
         blocker = new Blocker(store);
         blocker.load(this);
         ai = new Ai(store);
@@ -783,6 +784,7 @@ public class MainActivity extends Activity {
                 .quick(Icon.SHARE, "Del", () -> { if (web) share(t.url); })
                 .row(Icon.BOOKMARK, "Bogmærker", () -> Panels.bookmarks(this))
                 .row(Icon.CLOCK, "Historik", () -> Panels.history(this))
+                .row(Icon.GLOBE, Account.loggedIn(store) ? store.str("accountEmail", "") : "Log ind", Account.loggedIn(store) ? "Konto og synkronisering" : "Med Google eller Microsoft", () -> Panels.account(this))
                 .row(Icon.SHIELD, "Adgangskoder", "Gemte logins, krypteret på telefonen", () -> Panels.passwords(this))
                 .row(Icon.DOWNLOAD, "Importér data", "Fra Chrome, Edge, Firefox eller computeren", () -> Panels.importer(this))
                 .row(Icon.DOWNLOAD, "Downloads", () -> { try { startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)); } catch (Exception ignored) { } })

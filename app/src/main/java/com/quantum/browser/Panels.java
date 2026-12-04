@@ -99,6 +99,80 @@ final class Panels {
         a.store.setArr("history", out);
     }
 
+    // ------------------------------------------------------------------ konto
+    private static volatile int loginRun = 0;
+
+    static void account(final MainActivity a) {
+        final Context c = a;
+        final LinearLayout body = Ui.vbox(c);
+        Ui.pad(body, c, 14, 6, 14, 20);
+        final Dialog d = Ui.full(c, "Konto", body, true);
+        d.setOnDismissListener(x -> loginRun++);
+        final TextView status = Ui.text(c, "", 13, Ui.ACC);
+        final Runnable[] draw = new Runnable[1];
+        draw[0] = () -> {
+            body.removeAllViews();
+            if (Account.loggedIn(a.store)) {
+                body.addView(Ui.bold(c, a.store.str("accountEmail", ""), 16, Ui.TEXT));
+                body.addView(Ui.text(c, "Logget ind. Bogmærker synkroniseres med dine andre enheder på samme konto (nye bogmærker flettes ind; sletninger følger ikke med).", 13, Ui.DIM));
+                body.addView(Ui.primary(c, "Synkronisér bogmærker nu", v -> {
+                    status.setText("Synkroniserer…");
+                    Ui.bg(() -> {
+                        String m;
+                        try { m = Account.syncBookmarks(a.store) + " bogmærker er synkroniseret."; } catch (Exception e) { m = "Det lykkedes ikke: " + e.getMessage(); }
+                        final String mm = m;
+                        Ui.main(() -> status.setText(mm));
+                    });
+                }));
+                body.addView(Ui.btn(c, "Log ud", v -> { Account.logout(a.store); draw[0].run(); }));
+            } else {
+                body.addView(Ui.bold(c, "Log ind på Quantum", 16, Ui.TEXT));
+                body.addView(Ui.text(c, "Log ind med din e-mail-konto, så dine bogmærker følger med mellem telefon og computer. Quantum får kun din e-mail og dit navn, aldrig din adgangskode.", 13, Ui.DIM));
+                body.addView(Ui.primary(c, "Fortsæt med Google (Gmail)", v -> startLogin(a, "google", status, draw[0], d)));
+                body.addView(Ui.primary(c, "Fortsæt med Microsoft (Hotmail, Outlook)", v -> startLogin(a, "microsoft", status, draw[0], d)));
+            }
+            if (status.getParent() != null) ((ViewGroup) status.getParent()).removeView(status);
+            body.addView(status);
+        };
+        draw[0].run();
+        d.show();
+    }
+
+    private static void startLogin(final MainActivity a, final String provider, final TextView status, final Runnable redraw, final Dialog d) {
+        final int my = ++loginRun;
+        status.setText("Åbner login…");
+        Ui.bg(() -> {
+            try {
+                JSONObject r = Account.req("POST", "/api/auth/start", null, new JSONObject().put("provider", provider));
+                if (!r.optBoolean("ok")) throw new Exception(r.optString("error", "Fejl"));
+                final String url = r.getString("url"), state = r.getString("state");
+                Ui.main(() -> {
+                    status.setText("Log ind i browseren, der åbnede, og vend tilbage hertil. Venter…");
+                    try { a.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))); }
+                    catch (Exception e) { status.setText("Kunne ikke åbne login-siden."); }
+                });
+                long t0 = System.currentTimeMillis();
+                while (my == loginRun && System.currentTimeMillis() - t0 < 5 * 60000) {
+                    Thread.sleep(2000);
+                    if (my != loginRun) return;
+                    JSONObject p = Account.req("GET", "/api/auth/poll?state=" + state, null, null);
+                    if (!p.optBoolean("ok")) throw new Exception(p.optString("error", "Fejl"));
+                    if (p.optBoolean("pending")) continue;
+                    Account.apply(a.store, p);
+                    String m;
+                    try { m = "Logget ind. " + Account.syncBookmarks(a.store) + " bogmærker synkroniseret."; } catch (Exception e) { m = "Logget ind, men synkronisering fejlede: " + e.getMessage(); }
+                    final String mm = m;
+                    Ui.main(() -> { redraw.run(); Toast.makeText(a, mm, Toast.LENGTH_LONG).show(); });
+                    return;
+                }
+                if (my == loginRun) Ui.main(() -> status.setText("Tiden gik. Prøv igen."));
+            } catch (Exception e) {
+                final String m = e.getMessage();
+                Ui.main(() -> status.setText("Det lykkedes ikke: " + m));
+            }
+        });
+    }
+
     // ------------------------------------------------------------------ importér data
     private static TextView impStatus;
 
@@ -759,6 +833,7 @@ final class Panels {
         body.addView(Ui.bold(c, "Data", 14, Ui.ACC));
         body.addView(Ui.btn(c, "Importér bogmærker og historik", v -> importer(a)));
         body.addView(Ui.btn(c, "Adgangskoder", v -> passwords(a)));
+        body.addView(Ui.btn(c, Account.loggedIn(a.store) ? "Konto: " + a.store.str("accountEmail", "") : "Log ind (Google/Microsoft)", v -> account(a)));
         body.addView(Ui.btn(c, "Ryd historik, cache og cookies", v ->
                 Ui.dlg(c).setTitle("Ryd browserdata?").setMessage("Det logger dig ud af sider, du er logget ind på. Bogmærker beholdes.")
                         .setPositiveButton("Ryd", (dd, w) -> a.clearData())
