@@ -10,6 +10,8 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import android.view.View;
+import android.widget.Button;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -127,15 +129,83 @@ final class Panels {
                 body.addView(Ui.btn(c, "Log ud", v -> { Account.logout(a.store); draw[0].run(); }));
             } else {
                 body.addView(Ui.bold(c, "Log ind på Quantum", 16, Ui.TEXT));
-                body.addView(Ui.text(c, "Log ind med din e-mail-konto, så dine bogmærker følger med mellem telefon og computer. Quantum får kun din e-mail og dit navn, aldrig din adgangskode.", 13, Ui.DIM));
-                body.addView(Ui.primary(c, "Fortsæt med Google (Gmail)", v -> startLogin(a, "google", status, draw[0], d)));
-                body.addView(Ui.primary(c, "Fortsæt med Microsoft (Hotmail, Outlook)", v -> startLogin(a, "microsoft", status, draw[0], d)));
+                body.addView(Ui.text(c, "Log ind, så dine bogmærker følger med mellem telefon og computer. Quantum får kun din e-mail, aldrig din adgangskode.", 13, Ui.DIM));
+                final LinearLayout opts = Ui.vbox(c);
+                body.addView(opts);
+                Ui.bg(() -> {
+                    JSONObject pr;
+                    try { pr = Account.req("GET", "/api/auth/providers", null, null); } catch (Exception e) { pr = new JSONObject(); }
+                    final JSONObject p = pr;
+                    Ui.main(() -> {
+                        if (p.optBoolean("email")) emailLogin(a, opts, status, draw[0]);
+                        if (p.optBoolean("google")) opts.addView(Ui.primary(c, "Fortsæt med Google (Gmail)", v -> startLogin(a, "google", status, draw[0], d)));
+                        if (p.optBoolean("microsoft")) opts.addView(Ui.primary(c, "Fortsæt med Microsoft (Hotmail, Outlook)", v -> startLogin(a, "microsoft", status, draw[0], d)));
+                        if (opts.getChildCount() == 0) opts.addView(Ui.text(c, "Login er ikke sat op på serveren endnu (se OPSAETNING.md).", 13, Ui.DIM));
+                    });
+                });
             }
             if (status.getParent() != null) ((ViewGroup) status.getParent()).removeView(status);
             body.addView(status);
         };
         draw[0].run();
         d.show();
+    }
+
+    private static void emailLogin(final MainActivity a, final LinearLayout opts, final TextView status, final Runnable redraw) {
+        final Context c = a;
+        final EditText mail = new EditText(c);
+        mail.setHint("din@e-mail.dk");
+        mail.setSingleLine(true);
+        mail.setTextColor(Ui.TEXT);
+        mail.setHintTextColor(Ui.DIM);
+        mail.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        final EditText code = new EditText(c);
+        code.setHint("6-cifret kode");
+        code.setSingleLine(true);
+        code.setTextColor(Ui.TEXT);
+        code.setHintTextColor(Ui.DIM);
+        code.setInputType(InputType.TYPE_CLASS_NUMBER);
+        code.setVisibility(View.GONE);
+        final boolean[] sent = {false};
+        final Button[] go = new Button[1];
+        go[0] = Ui.primary(c, "Send kode til min e-mail", v -> {
+            final String em = mail.getText().toString().trim();
+            go[0].setEnabled(false);
+            if (!sent[0]) {
+                status.setText("Sender kode…");
+                Ui.bg(() -> {
+                    String m = null;
+                    try { JSONObject r = Account.req("POST", "/api/auth/email/start", null, new JSONObject().put("email", em)); if (!r.optBoolean("ok")) m = r.optString("error", "Fejl"); }
+                    catch (Exception e) { m = e.getMessage(); }
+                    final String err = m;
+                    Ui.main(() -> {
+                        go[0].setEnabled(true);
+                        if (err != null) { status.setText("Det lykkedes ikke: " + err); return; }
+                        sent[0] = true; mail.setEnabled(false); code.setVisibility(View.VISIBLE); code.requestFocus(); go[0].setText("Log ind");
+                        status.setText("Koden er sendt. Tjek din indbakke (og uønsket post).");
+                    });
+                });
+            } else {
+                final String cd = code.getText().toString().trim();
+                Ui.bg(() -> {
+                    String m = null; JSONObject res = null;
+                    try { JSONObject r = Account.req("POST", "/api/auth/email/verify", null, new JSONObject().put("email", em).put("code", cd)); if (r.optBoolean("ok")) res = r; else m = r.optString("error", "Fejl"); }
+                    catch (Exception e) { m = e.getMessage(); }
+                    final String err = m; final JSONObject ok = res;
+                    Ui.main(() -> {
+                        go[0].setEnabled(true);
+                        if (ok == null) { status.setText("Det lykkedes ikke: " + err); return; }
+                        Account.apply(a.store, ok);
+                        Ui.bg(() -> { try { Account.syncBookmarks(a.store); } catch (Exception ignored) { } });
+                        Toast.makeText(a, "Logget ind", Toast.LENGTH_SHORT).show();
+                        redraw.run();
+                    });
+                });
+            }
+        });
+        opts.addView(mail);
+        opts.addView(code);
+        opts.addView(go[0]);
     }
 
     private static void startLogin(final MainActivity a, final String provider, final TextView status, final Runnable redraw, final Dialog d) {
