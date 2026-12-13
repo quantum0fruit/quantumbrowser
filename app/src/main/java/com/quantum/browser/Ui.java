@@ -35,6 +35,7 @@ final class Ui {
     private static final ExecutorService POOL = Executors.newCachedThreadPool();
 
     static void main(Runnable r) { MAIN.post(r); }
+    static void cancel(Runnable r) { MAIN.removeCallbacks(r); }
     static void later(Runnable r, long ms) { MAIN.postDelayed(r, ms); }
     static void bg(Runnable r) { POOL.execute(r); }
 

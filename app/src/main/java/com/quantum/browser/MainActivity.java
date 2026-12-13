@@ -61,6 +61,19 @@ public class MainActivity extends Activity {
     private static final int REQ_IMPORT = 72;
     private static final int REQ_AUTH = 73;
     Pw pw;
+    private final Runnable pwSyncTask = () -> pwSyncNow(null);
+    void schedulePwSync() { Ui.cancel(pwSyncTask); Ui.later(pwSyncTask, 5000); }
+    /** Synkroniserer adgangskoder i baggrunden, hvis man er logget ind og har valgt en synk-adgangskode. cb (kan være null) får fejltekst eller null + resultat på hovedtråden. */
+    void pwSyncNow(final java.util.function.BiConsumer<String, Pw.SyncResult> cb) {
+        if (!Account.loggedIn(store) || !pw.hasPass()) { if (cb != null) Ui.main(() -> cb.accept("nopass", null)); return; }
+        new Thread(() -> {
+            String err = null; Pw.SyncResult r = null;
+            try { r = pw.syncWithServer(cb != null); }
+            catch (Exception e) { err = "wrongpass".equals(e.getMessage()) ? "Forkert synk-adgangskode (den skal være den samme på alle enheder)." : String.valueOf(e.getMessage()); }
+            final String fe = err; final Pw.SyncResult fr = r;
+            Ui.main(() -> { if (cb != null) cb.accept(fe, fr); });
+        }).start();
+    }
     private String pwScript = "";
     private Runnable pendingAuth;
     Runnable importDone;
@@ -92,7 +105,8 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         store = new Store(this);
         pw = new Pw(store);
-        if (Account.loggedIn(store)) new Thread(() -> { try { Account.syncBookmarks(store); } catch (Exception ignored) { } }).start();
+        pw.onChange = () -> { store.setBool("pwDirty", true); schedulePwSync(); };
+        if (Account.loggedIn(store)) new Thread(() -> { try { Account.syncBookmarks(store); } catch (Exception ignored) { } try { if (pw.hasPass()) pw.syncWithServer(false); } catch (Exception ignored) { } }).start();
         blocker = new Blocker(store);
         blocker.load(this);
         ai = new Ai(store);

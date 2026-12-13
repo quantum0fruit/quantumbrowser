@@ -339,6 +339,38 @@ final class Panels {
             bar.addView(Ui.btn(c, "Importér CSV", v -> { d.dismiss(); a.pickImportFile(); }));
             body.addView(bar);
             body.addView(Ui.text(c, "Fra Chrome/Edge på computeren: Eksportér adgangskoder som CSV, send filen til telefonen og vælg den med \"Importér CSV\".", 12, Ui.DIM));
+            // ---- synkronisering med computeren (ende-til-ende-krypteret) ----
+            body.addView(Ui.text(c, "Synkronisér med computeren", 14, Ui.TEXT));
+            if (!Account.loggedIn(a.store)) {
+                body.addView(Ui.text(c, "Log ind på din Quantum-konto (menu → Konto) for at synkronisere adgangskoder mellem telefon og computer.", 12, Ui.DIM));
+            } else {
+                body.addView(Ui.text(c, "Kodene krypteres på enheden med en synk-adgangskode, som kun du kender og som aldrig sendes nogen steder. Serveren ser kun uforståelig data. Brug SAMME synk-adgangskode på telefon og computer. Glemmer du den, kan synkroniserede koder ikke genskabes.", 12, Ui.DIM));
+                final EditText sp = new EditText(c);
+                sp.setHint(a.pw.hasPass() ? "Ny synk-adgangskode (valgfrit)" : "Vælg en synk-adgangskode (mindst 6 tegn)");
+                sp.setSingleLine(true);
+                sp.setTextColor(Ui.TEXT);
+                sp.setHintTextColor(Ui.DIM);
+                sp.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                body.addView(sp);
+                final TextView st = Ui.text(c, a.store.str("pwSyncStatus", ""), 12, Ui.DIM);
+                LinearLayout sb = Ui.hbox(c);
+                sb.addView(Ui.primary(c, a.pw.hasPass() ? "Synkronisér nu" : "Slå til", v -> {
+                    String np = sp.getText().toString();
+                    if (!np.isEmpty()) {
+                        if (np.length() < 6) { st.setText("Synk-adgangskoden skal være mindst 6 tegn."); return; }
+                        try { a.pw.setPass(np); } catch (Exception e) { st.setText("Kunne ikke gemme: " + e.getMessage()); return; }
+                    } else if (!a.pw.hasPass()) { st.setText("Skriv en synk-adgangskode først."); return; }
+                    st.setText("Synkroniserer… (kan tage et par sekunder)");
+                    a.pwSyncNow((err, r) -> {
+                        String m = err != null ? "Fejl: " + err : "Synkroniseret" + (r.added + r.updated + r.removed > 0 ? " · " + r.added + " nye, " + r.updated + " opdateret, " + r.removed + " fjernet" : "");
+                        a.store.setStr("pwSyncStatus", m);
+                        fill[0].run();
+                    });
+                }));
+                if (a.pw.hasPass()) sb.addView(Ui.btn(c, "Slå fra", v -> { try { a.pw.setPass(null); } catch (Exception ignored) { } a.store.setStr("pwSyncStatus", ""); fill[0].run(); }));
+                body.addView(sb);
+                body.addView(st);
+            }
             java.util.List<Pw.Item> items = a.pw.all();
             java.util.Collections.sort(items, (x, y) -> x.host().compareTo(y.host()));
             if (items.isEmpty()) body.addView(Ui.text(c, "Ingen gemte adgangskoder endnu. Når du logger ind et sted, spørger Quantum, om koden skal gemmes.", 14, Ui.DIM));
